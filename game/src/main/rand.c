@@ -7,6 +7,10 @@ u32 sfaRand(void) {
     return sRandState;
 }
 
+u32 sfaRandState(void) {
+    return sRandState;
+}
+
 void sfaSrand(u32 seed) {
     sRandState = seed;
 }

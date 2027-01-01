@@ -268,6 +268,8 @@ extern "C" int fhVkReady(void) { return foxhollow::vk::sReady; }
 extern "C" void fhVkShutdown(void) {
   using namespace foxhollow::vk;
   gfx::synchronize();
+  fhVkCheckSet(0);
+  fhVkSceneSet(0);
   sReady = false;
   if (sState.openTask != gfx::InvalidEncoderTask) {
     gfx::unregister_encoder_task_type(sState.openTask);

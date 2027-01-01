@@ -1,4 +1,5 @@
 #include "command_processor.hpp"
+#include "capture.hpp"
 
 #include "../gfx/depth_peek.hpp"
 #include "../gfx/recording.hpp"
@@ -507,6 +508,13 @@ static void draw_prim(GXPrimitive prim, GXVtxFmt fmt, u16 vtxCount, ByteReader& 
 
   // Push raw vertex data to buffer. Merged draws must remain contiguous with the previous range.
   const auto vertexData = reader.take(totalVtxBytes);
+  if (capture::active())
+    UNLIKELY {
+      capture::submit(prim, fmt, vtxCount, vtxSize, vertexData.data(), nullptr, 0);
+      if (!capture::keep_draws()) {
+        return;
+      }
+    }
   gfx::Range vertRange = gfx::push_verts(vertexData.data(), vertexData.size(), canMerge ? 0 : 4);
 
   // Try to merge with previous draw call
@@ -735,7 +743,6 @@ void handle_aurora(ByteReader& reader) noexcept {
     const size_t idxBytes = static_cast<size_t>(indexCount) * sizeof(u16);
     // Index data is always host-endian; push it to the GPU buffer as-is
     const auto indexData = reader.take(idxBytes);
-    const gfx::Range idxRange = gfx::push_indices(indexData.data(), indexData.size(), 4);
     u32 vtxSize;
     if (g_gxState.lastVtxFmt == fmt) {
       vtxSize = g_gxState.lastVtxSize;
@@ -744,6 +751,14 @@ void handle_aurora(ByteReader& reader) noexcept {
     }
     const u32 totalVtxBytes = vtxCount * vtxSize;
     const auto vertexData = reader.take(totalVtxBytes);
+    if (capture::active())
+      UNLIKELY {
+        capture::submit(prim, fmt, vtxCount, vtxSize, vertexData.data(), indexData.data(), indexCount);
+        if (!capture::keep_draws()) {
+          return;
+        }
+      }
+    const gfx::Range idxRange = gfx::push_indices(indexData.data(), indexData.size(), 4);
     const gfx::Range vertRange = gfx::push_verts(vertexData.data(), vertexData.size(), 4);
     if (indexCount != 0) {
       push_gx_draw(prim, fmt, vtxCount, vertRange, idxRange, indexCount);

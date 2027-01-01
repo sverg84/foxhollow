@@ -21,6 +21,8 @@ void objRenderFuzzShadowShells(GameObject* obj);
 void objRenderFuzzShells(GameObject* obj);
 void objRenderInvalidateStateCache(void);
 void objSetRenderingShadowPass(u8 enabled);
+void objSetCapturePass(u8 enabled);
+u8 objTakeModelDrawn(void);
 void objUpdateHitVolumeTransforms(GameObject* obj);
 void objSetOverrideColor(u8 red, u8 green, u8 blue);
 void objRenderModel(GameObject* obj);

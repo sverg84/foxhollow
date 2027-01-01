@@ -981,6 +981,7 @@ bool push_custom_draw(DrawTypeId type, const void* payload, size_t payloadSize) 
   return true;
 }
 
+bool in_offscreen() noexcept { return g_recorder.inOffscreen; }
 
 void begin_offscreen(uint32_t width, uint32_t height) {
   ZoneScoped;

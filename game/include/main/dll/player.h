@@ -68,6 +68,7 @@ void playerDisableHitDetect(GameObject* player);
 void playerGetAttackHitProperties(GameObject* player, u32* outEffects, f32* outReaction, f32* outKnockbackSpeed,
                                   f32* outDrag, u16* outHitStunFrames);
 GameObject* playerGetFocusObject(GameObject* player);
+void playerCapture(GameObject* player);
 int playerGetMoney(GameObject* player);
 int playerHasSpell(GameObject* obj, int spell);
 void playerSetHaveSpell(GameObject* obj, int spell, int set);

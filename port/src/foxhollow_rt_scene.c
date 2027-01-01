@@ -1,0 +1,588 @@
+#include "foxhollow_compat.h"
+#include "foxhollow_audit.h"
+#include "foxhollow_config.h"
+#include "foxhollow_rt.h"
+#include "foxhollow_rt_internal.h"
+#include "foxhollow_vk.h"
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include <dolphin/gx.h>
+
+#include "game/objects/object.h"
+#include "main/dll/dll_02B1_cmbsrc.h"
+#include "main/frustum.h"
+#include "main/frame_timing.h"
+#include "main/map_block.h"
+#include "main/map_texture_state.h"
+#include "main/model_light.h"
+#include "main/rcp_dolphin.h"
+#include "main/shader.h"
+#include "main/sky.h"
+#include "main/texture.h"
+
+#define FH_RT_LAYER_COUNT 5
+#define FH_RT_GRID_SIZE 16
+#define FH_RT_SKIP_SHADER_FLAGS 0xE0022402u
+#define FH_RT_ALPHA_TEST_FLAGS 0x480u
+#define FH_RT_SURFACE_LIMIT 1024
+#define FH_RT_REFLECTIVE_FLAG 0x100u
+#define FH_RT_UNREFLECTIVE_FLAGS 0xE0022082u
+#define FH_RT_FIXED_COLOR_FLAGS 0x1801u
+#define FH_RT_LAMPLIT_FLAG 0x40000u
+#define FH_RT_CLOUDED_FLAG 0x20u
+#define FH_RT_LAYER_LIMIT 2
+#define FH_RT_OVERRIDE_COUNT 80
+#define FH_RT_DEBUG_REFLECTION_MATCH 14
+#define FH_RT_LAYER_TYPE_MASK 0x7fu
+#define FH_RT_NO_SCROLL 0xff
+#define FH_RT_SCROLL_SCALE (1.0f / 1048576.0f)
+#define FH_RT_CLOUD_SCALE 0.0005f
+
+#define FH_RT_MATERIAL_MODULATED 1
+#define FH_RT_MATERIAL_BLENDED 2
+#define FH_RT_MATERIAL_UNLIT 3
+#define FH_RT_MATERIAL_INDOOR 4
+#define FH_RT_FIXED_LIGHT_FLAG 0x1u
+#define FH_RT_LAYERED_FLAGS 0x1800u
+#define FH_RT_GAME_LIGHT_LIMIT 50
+#define FH_RT_EXTRA_LIGHT_LIMIT 24
+#define FH_RT_EXTRA_LIGHT_RESERVE 10
+#define FH_RT_CMBSRC_DLL 689
+#define FH_RT_SKY_SHEET_AREA 51200.0f
+#define FH_RT_WATER_FLAG 0x80000000u
+#define FH_RT_FRUSTUM_PLANES 5
+#define FH_RT_LIT_BLENDED 2
+#define FH_RT_LIT_NONE 3
+#define FH_RT_CLEARANCE_MINIMUM 12.0f
+#define FH_RT_CLEARANCE_MAXIMUM 60.0f
+#define FH_RT_SHADOW_GROWTH 4.0f
+#define FH_RT_UNLIT_FLAGS 0x80020000u
+#define FH_RT_NO_LIGHT_FLAG 0x80000u
+#define FH_RT_BLOCK_LIGHT_LIMIT 2
+
+extern const f32 gMapBlockWorldSize;
+extern u8 gMapBlockCount;
+extern GXColor gFogColor;
+extern f32 gFogStartZ;
+extern f32 gFogEndZ;
+extern f32 playerMapOffsetX;
+extern f32 playerMapOffsetZ;
+extern ModelLightStruct* gModelLightList[FH_RT_GAME_LIGHT_LIMIT];
+extern u8 gModelLightCount;
+f32* Camera_GetViewMatrix(void);
+f32* Camera_GetProjectionMatrix(void);
+void lightmapDrawQueuedGrass(void);
+void getNewShadowCausticTexture(Texture** texture);
+void newshadows_getReflectionScrollOffsets(f32* outScrollX, f32* outScrollY);
+
+typedef struct FhRtBits {
+    const u8* data;
+    u32 position;
+    u32 size;
+} FhRtBits;
+
+typedef struct FhRtExtraLight {
+    void* owner;
+    ModelLightStruct* light;
+} FhRtExtraLight;
+
+typedef struct FhRtTriangles {
+    f32* data;
+    f32* uvs[FH_RT_LAYER_LIMIT];
+    u32* colors;
+    u32 count;
+    u32 capacity;
+} FhRtTriangles;
+
+static FhRtExtraLight sExtraLights[FH_RT_EXTRA_LIGHT_LIMIT];
+static int sTerrainLightsActive;
+static int sLightsPending;
+static int sTerrainDrawing;
+static int sReflectionsDrawn;
+static int sWaterDrawn;
+static f32 sFlickerTime;
+static FhVkSky sSky;
+static FhVkLight sLights[FH_RT_GAME_LIGHT_LIMIT];
+static const GameObject* sLightOwners[FH_RT_GAME_LIGHT_LIMIT];
+static u32 sLightCount;
+
+static int fhRtIsTorch(const ModelLightStruct* light);
+
+static u32 fhRtReadBits(FhRtBits* bits, u32 count)
+{
+    u32 value = 0;
+    u32 i;
+    for (i = 0; i < count; i++, bits->position++)
+    {
+        if (bits->position < bits->size)
+            value |= (u32)((bits->data[bits->position >> 3] >> (bits->position & 7)) & 1) << i;
+    }
+    return value;
+}
+
+static u32 fhRtReadColor(const MapBlockData* block, u32 index)
+{
+    const u16* colors = (const u16*)block->vertexColors;
+    u32 color;
+    if (colors == NULL || index >= block->colorCount)
+        return 0xffffffffu;
+    color = colors[index];
+    return (color >> 12) * 0x11u | (color >> 8 & 15) * 0x1100u | (color >> 4 & 15) * 0x110000u |
+           (color & 15) * 0x11000000u;
+}
+
+static int fhRtIsReflective(u32 flags)
+{
+    return (flags & FH_RT_REFLECTIVE_FLAG) != 0 && (flags & FH_RT_UNREFLECTIVE_FLAGS) == 0;
+}
+
+static void fhRtAddTriangle(FhRtTriangles* out, const MapBlockData* block, f32 scale, const u16* indices,
+                            f32 uvScale, u16 (*uvIndices)[3], const u16* colorIndices)
+{
+    const s16* vertices = (const s16*)block->vertices;
+    const s16* texCoords = (const s16*)block->vertexTexCoords;
+    f32* dst;
+    int corner;
+    int axis;
+    int layer;
+
+    for (corner = 0; corner < 3; corner++)
+    {
+        if (indices[corner] >= block->vertexCount)
+            return;
+    }
+    if (out->count == out->capacity)
+    {
+        u32 capacity = out->capacity == 0 ? 1024 : out->capacity * 2;
+        f32* data = realloc(out->data, capacity * 9 * sizeof(f32));
+        u32* colors;
+        if (data == NULL)
+            return;
+        out->data = data;
+        for (layer = 0; layer < FH_RT_LAYER_LIMIT; layer++)
+        {
+            f32* uvs = realloc(out->uvs[layer], capacity * 6 * sizeof(f32));
+            if (uvs == NULL)
+                return;
+            out->uvs[layer] = uvs;
+        }
+        colors = realloc(out->colors, capacity * 3 * sizeof(u32));
+        if (colors == NULL)
+            return;
+        out->colors = colors;
+        out->capacity = capacity;
+    }
+    dst = out->data + out->count * 9;
+    for (corner = 0; corner < 3; corner++)
+    {
+        for (axis = 0; axis < 3; axis++)
+            *dst++ = (f32)vertices[indices[corner] * 3 + axis] * scale;
+    }
+    for (corner = 0; corner < 3; corner++)
+        out->colors[out->count * 3 + corner] = fhRtReadColor(block, colorIndices[corner]);
+    for (corner = 0; corner < 3 * FH_RT_LAYER_LIMIT; corner++)
+    {
+        const u16 index = uvIndices[corner / 3][corner % 3];
+        const int valid = texCoords != NULL && index < block->texCoordCount;
+        for (axis = 0; axis < 2; axis++)
+            out->uvs[corner / 3][out->count * 6 + corner % 3 * 2 + axis] =
+                valid ? (f32)texCoords[index * 2 + axis] * uvScale : 0.0f;
+    }
+    out->count++;
+}
+
+static int fhRtIsSkySheet(const f32* p)
+{
+    const f32 area = (p[5] - p[2]) * (p[6] - p[0]) - (p[3] - p[0]) * (p[8] - p[2]);
+    return p[1] == p[4] && p[1] == p[7] && area >= FH_RT_SKY_SHEET_AREA;
+}
+
+static u16 fhRtReadIndex(const u8* vertex, int wide)
+{
+    return wide ? fhReadBE16(vertex) : vertex[0];
+}
+
+static void fhRtReadDisplayList(FhRtTriangles* out, const MapBlockData* block, const u8* data, u32 size, int wide,
+                                u32 stride, u32 uvOffset, u32 layers, int uvWide, int colorWide, u32 part)
+{
+    static const f32 uvScales[8] = {1.0f / 128.0f, 1.0f,          1.0f,           1.0f / 1024.0f,
+                                    1.0f / 128.0f, 1.0f / 256.0f, 1.0f / 1024.0f, 1.0f / 1024.0f};
+    static const f32 scales[8] = {1.0f,         1.0f / 4.0f, 0.0f,          1.0f / 256.0f,
+                                  0.0f,         1.0f / 8.0f, 1.0f / 256.0f, 1.0f};
+    u32 offset = 0;
+
+    while (offset < size)
+    {
+        u8 command = data[offset++];
+        u32 primitive = command & 0xf8;
+        f32 scale = scales[command & 7];
+        const u8* vertices;
+        u32 count;
+        u32 i;
+
+        if (command == 0)
+            continue;
+        if (primitive < GX_QUADS || primitive > GX_POINTS || offset + 2 > size)
+            return;
+        count = fhReadBE16(data + offset);
+        offset += 2;
+        if (count * stride > size - offset || scale == 0.0f)
+            return;
+        vertices = data + offset;
+        offset += count * stride;
+        for (i = 2; i < count; i++)
+        {
+            u16 indices[3];
+            u16 uvIndices[FH_RT_LAYER_LIMIT][3];
+            u32 layer;
+            u16 colorIndices[3];
+            const u32 colorOffset = 1 + (u32)wide;
+            u32 a;
+            u32 b;
+            if (primitive == GX_TRIANGLES)
+            {
+                if (i % 3 != 2)
+                    continue;
+                a = i - 2;
+                b = i - 1;
+            }
+            else if (primitive == GX_TRIANGLESTRIP)
+            {
+                const u32 swap = i & 1;
+                a = i - 2 + swap;
+                b = i - 1 - swap;
+            }
+            else if (primitive == GX_TRIANGLEFAN)
+            {
+                a = 0;
+                b = i - 1;
+            }
+            else if (primitive == GX_QUADS)
+            {
+                if ((i & 3) < 2)
+                    continue;
+                a = i & ~3u;
+                b = i - 1;
+            }
+            else
+            {
+                break;
+            }
+            indices[0] = fhRtReadIndex(vertices + a * stride, wide);
+            indices[1] = fhRtReadIndex(vertices + b * stride, wide);
+            indices[2] = fhRtReadIndex(vertices + i * stride, wide);
+            memset(uvIndices, 0xff, sizeof(uvIndices));
+            for (layer = 0; uvOffset != 0 && layer < layers && layer < FH_RT_LAYER_LIMIT; layer++)
+            {
+                const u8* uv = vertices + uvOffset + layer * (1 + (u32)uvWide);
+                uvIndices[layer][0] = fhRtReadIndex(uv + a * stride, uvWide);
+                uvIndices[layer][1] = fhRtReadIndex(uv + b * stride, uvWide);
+                uvIndices[layer][2] = fhRtReadIndex(uv + i * stride, uvWide);
+            }
+            colorIndices[0] = fhRtReadIndex(vertices + a * stride + colorOffset, colorWide);
+            colorIndices[1] = fhRtReadIndex(vertices + b * stride + colorOffset, colorWide);
+            colorIndices[2] = fhRtReadIndex(vertices + i * stride + colorOffset, colorWide);
+            fhRtAddTriangle(out, block, scale, indices, uvScales[command & 7], uvIndices, colorIndices);
+            if (part != FH_VK_WATER && out->count != 0 &&
+                fhRtIsSkySheet(&out->data[(out->count - 1) * 9]) != (part == FH_VK_SHEET))
+                out->count--;
+        }
+    }
+}
+
+static u32 fhRtMaterial(u32 flags)
+{
+    if ((flags & 0x80000) != 0)
+        return FH_RT_MATERIAL_UNLIT;
+    if ((flags & 0x800) != 0)
+        return FH_RT_MATERIAL_MODULATED;
+    if ((flags & 0x1000) != 0)
+        return FH_RT_MATERIAL_BLENDED;
+    return (flags & FH_RT_FIXED_LIGHT_FLAG) != 0 ? FH_RT_MATERIAL_INDOOR : 0;
+}
+
+static u32 fhRtLit(u32 flags)
+{
+    const u32 material = fhRtMaterial(flags);
+    if (material == FH_RT_MATERIAL_INDOOR || material == 0)
+        return (flags & FH_RT_SKIP_SHADER_FLAGS) != 0 ? FH_RT_LIT_BLENDED : 0;
+    return material;
+}
+
+static FhVkTexture fhRtReadTexture(const Texture* texture)
+{
+    FhVkTexture out = {NULL, 0, 0, 0, 0, 0};
+    if (texture != NULL)
+    {
+        out.data = (const u8*)texture + sizeof(Texture) + texture->imageOffset;
+        out.width = texture->width;
+        out.height = texture->height;
+        out.format = texture->format;
+        out.wrapS = texture->wrapS;
+        out.wrapT = texture->wrapT;
+    }
+    return out;
+}
+
+static FhVkLayer fhRtReadLayer(const ShaderLayer* layer)
+{
+    FhVkLayer out = {{NULL, 0, 0, 0, 0, 0}, {0.0f, 0.0f}};
+    Texture* texture = layer->texture;
+    int i;
+    for (i = 0; texture != NULL && layer->materialId != 0 && i < FH_RT_OVERRIDE_COUNT; i++)
+    {
+        const MapTextureOverride* override = &gMapTextureOverrides[i];
+        if (override->refCount > 0 && override->texture == texture && override->type == layer->materialId)
+        {
+            texture = textureGetAnimationFrame(texture, override->frame);
+            break;
+        }
+    }
+    out.texture = fhRtReadTexture(texture);
+    if (layer->scrollMtx != FH_RT_NO_SCROLL)
+    {
+        out.scroll[0] = gMapTextureScrolls[layer->scrollMtx].offsetX * FH_RT_SCROLL_SCALE;
+        out.scroll[1] = gMapTextureScrolls[layer->scrollMtx].offsetY * FH_RT_SCROLL_SCALE;
+    }
+    return out;
+}
+
+static void fhRtReadLayers(const void* source, FhVkSurface* surface)
+{
+    const Shader* shader = source;
+    int i;
+    for (i = 0; i < FH_RT_LAYER_LIMIT && i < shader->layerCount; i++)
+        surface->layers[i] = fhRtReadLayer(&shader->layers[i]);
+}
+
+static void fhRtAddSurface(FhVkSurface* surfaces, u32* count, const Shader* shader, const MapBlockBoundsRec* bounds,
+                           u32 first, u32 triangles)
+{
+    FhVkSurface* last = *count == 0 ? NULL : &surfaces[*count - 1];
+    FhVkSurface surface;
+    int i;
+
+    if (triangles == 0)
+        return;
+    memset(&surface, 0, sizeof(surface));
+    fhRtReadLayers(shader, &surface);
+    if (shader->layerCount == FH_RT_LAYER_LIMIT && shader->layers[1].texture != NULL)
+        surface.blend = shader->layers[1].typeBits & FH_RT_LAYER_TYPE_MASK;
+    for (i = 0; i < FH_RT_LAYER_LIMIT && i < shader->layerCount; i++)
+    {
+        if (shader->layers[i].materialId != 0 || shader->layers[i].scrollMtx != FH_RT_NO_SCROLL)
+            surface.animated = shader;
+    }
+    surface.alphaTest = (shader->flags & FH_RT_ALPHA_TEST_FLAGS) == SHADER_FLAG_ALPHA_TEST_OPAQUE;
+    surface.indoor = fhRtMaterial(shader->flags) == FH_RT_MATERIAL_INDOOR;
+    surface.lit = fhRtLit(shader->flags);
+    surface.shaderFlags = shader->flags;
+    surface.low[0] = (f32)(bounds->minX >> 3);
+    surface.low[1] = (f32)(bounds->minY >> 3);
+    surface.low[2] = (f32)(bounds->minZ >> 3);
+    surface.high[0] = (f32)(bounds->maxX >> 3);
+    surface.high[1] = (f32)(bounds->maxY >> 3);
+    surface.high[2] = (f32)(bounds->maxZ >> 3);
+    surface.lamplit = (shader->flags & FH_RT_LAMPLIT_FLAG) != 0;
+    surface.fixedColor = !surface.lamplit && (shader->flags & FH_RT_FIXED_COLOR_FLAGS) != 0;
+    surface.reflective = fhRtIsReflective(shader->flags);
+    surface.clouded = (shader->flags & FH_RT_CLOUDED_FLAG) != 0;
+    if (last != NULL)
+    {
+        surface.firstTriangle = last->firstTriangle;
+        surface.triangleCount = last->triangleCount;
+        if (*count == FH_RT_SURFACE_LIMIT || memcmp(&surface, last, sizeof(surface)) == 0)
+        {
+            last->triangleCount += triangles;
+            return;
+        }
+    }
+    surface.firstTriangle = first;
+    surface.triangleCount = triangles;
+    memcpy(&surfaces[(*count)++], &surface, sizeof(surface));
+}
+
+static void fhRtLoadPart(const MapBlockData* block, u32 part)
+{
+    static FhVkSurface surfaces[FH_RT_SURFACE_LIMIT];
+    const u32 skipFlags = FH_RT_SKIP_SHADER_FLAGS & ~(u32)SHADER_FLAG_ALPHA_TEST_OPAQUE;
+    u32 surfaceCount = 0;
+    u32 uvOffset = 0;
+    u32 layers = 0;
+    int uvWide = 0;
+    int colorsWide = 0;
+    FhRtTriangles triangles = {NULL, {NULL, NULL}, NULL, 0, 0};
+    FhRtBits bits;
+    const Shader* shader = NULL;
+    int wide = 0;
+    u32 stride = 0;
+    int done = 0;
+
+    bits.data = part == FH_VK_WATER ? block->renderInstrsWater : block->renderInstrsMain;
+    bits.position = 0;
+    bits.size = bits.data == NULL ? 0
+                                  : (u32)(part == FH_VK_WATER ? block->nRenderInstrsWater : block->nRenderInstrsMain) *
+                                        8;
+    while (!done && bits.position < bits.size)
+    {
+        u32 i;
+        switch (fhRtReadBits(&bits, 4))
+        {
+        case 1:
+            i = fhRtReadBits(&bits, 6);
+            shader = i < block->shaderCount ? &block->shaders[i] : NULL;
+            break;
+        case 2:
+            i = fhRtReadBits(&bits, 8);
+            if (i < block->displayListCount && stride != 0 && shader != NULL &&
+                (part == FH_VK_WATER ? (shader->flags & FH_RT_WATER_FLAG) != 0 : (shader->flags & skipFlags) == 0))
+            {
+                const MapBlockBoundsRec* list = &block->displayLists[i];
+                const u32 first = triangles.count;
+                fhRtReadDisplayList(&triangles, block, list->dlist, list->dlistSize, wide, stride,
+                                    uvOffset, layers, uvWide, colorsWide, part);
+                fhRtAddSurface(surfaces, &surfaceCount, shader, list, first, triangles.count - first);
+            }
+            break;
+        case 3:
+        {
+            u32 textures = 1;
+            u32 textureWide;
+            u32 colorWide;
+            wide = (int)fhRtReadBits(&bits, 1);
+            colorWide = fhRtReadBits(&bits, 1);
+            textureWide = fhRtReadBits(&bits, 1);
+            if (shader != NULL && (shader->flags & 0x80000000u) == 0)
+                textures = shader->layerCount;
+            uvOffset = 1 + (u32)wide + 1 + colorWide;
+            uvWide = (int)textureWide;
+            colorsWide = (int)colorWide;
+            layers = textures;
+            stride = uvOffset + textures * (1 + textureWide);
+            if (textures == 0)
+                uvOffset = 0;
+            break;
+        }
+        case 4:
+            i = fhRtReadBits(&bits, 4);
+            bits.position += i * 8;
+            break;
+        case 5:
+            done = 1;
+            break;
+        default:
+            break;
+        }
+    }
+    const FhVkTriangles terrain = {
+        triangles.data, {triangles.uvs[0], triangles.uvs[1]}, triangles.colors, surfaces, surfaceCount};
+    fhVkSceneAddBlock(block, part, &terrain);
+    free(triangles.uvs[0]);
+    free(triangles.uvs[1]);
+    free(triangles.colors);
+    free(triangles.data);
+}
+
+static void fhRtLoadBlock(const MapBlockData* block)
+{
+    u32 part;
+    for (part = 0; part < FH_VK_PART_COUNT; part++)
+        fhRtLoadPart(block, part);
+}
+
+static const MapBlockData* fhRtReadCell(int layer, int cell)
+{
+    const s8* table = gMapBlockLayerTables[layer];
+    const int index = table == NULL ? -1 : table[cell];
+    return index < 0 || index >= gMapBlockCount ? NULL : gMapBlocks[index];
+}
+
+static void fhRtAddTerrain(void)
+{
+    int layer;
+    int cell;
+
+    for (layer = 0; layer < FH_RT_LAYER_COUNT; layer++)
+    {
+        for (cell = 0; cell < FH_RT_GRID_SIZE * FH_RT_GRID_SIZE; cell++)
+        {
+            const MapBlockData* block = fhRtReadCell(layer, cell);
+            if (block == NULL)
+                continue;
+            if (!fhVkSceneHasBlock(block))
+                fhRtLoadBlock(block);
+            fhVkSceneAddInstance(block, gMapBlockWorldSize * (f32)(cell % FH_RT_GRID_SIZE),
+                                 (f32)block->collisionYOffset, gMapBlockWorldSize * (f32)(cell / FH_RT_GRID_SIZE));
+        }
+    }
+}
+
+static void fhRtReadView(FhRtView* view)
+{
+    memcpy(view->view, Camera_GetViewMatrix(), sizeof(view->view));
+    memcpy(view->projection, Camera_GetProjectionMatrix(), sizeof(view->projection));
+    view->fogColor[0] = gFogColor.r / 255.0f;
+    view->fogColor[1] = gFogColor.g / 255.0f;
+    view->fogColor[2] = gFogColor.b / 255.0f;
+    view->fogStart = gFogStartZ;
+    view->fogEnd = gFogEndZ;
+}
+
+void fhRtBeginTerrain(void)
+{
+    fhAuditBeginScene();
+    fhRtUpdateToggles();
+    fhVkSceneUse(fhConfigRtHardware() && (fhConfigRtShadows() || fhConfigRtLights() || fhConfigRtAmbient() ||
+                                          fhConfigRtReflections() || fhConfigRtWater()));
+    sTerrainDrawing = 1;
+    sReflectionsDrawn = fhRtReflections() && fhConfigRtDebug() == FH_RT_DEBUG_REFLECTION_MATCH;
+    fhRtCaptureSky();
+    sFlickerTime = fmodf(sFlickerTime + timeDelta * 0.02f, 6283.1853f);
+    sLightsPending = fhRtLights();
+    sLightCount = 0;
+    sTerrainLightsActive = sLightsPending;
+}
+
+void fhRtEndTerrain(void)
+{
+    sTerrainDrawing = 0;
+    sTerrainLightsActive = 0;
+}
+
+void fhRtBeginObjects(void)
+{
+    sWaterDrawn = fhRtWater() && fhRtWaterInView();
+    if (sWaterDrawn)
+    {
+        FhVkWater water;
+        Texture* waves;
+        getNewShadowCausticTexture(&waves);
+        water.waves = fhRtReadTexture(waves);
+        newshadows_getReflectionScrollOffsets(&water.scroll[0], &water.scroll[1]);
+        water.strength = fhConfigRtWaterRipples();
+        fhVkSceneSetWater(&water);
+    }
+    if (sReflectionsDrawn || sWaterDrawn || fhRtAmbient() || fhRtShadows() || sLightsPending || fhVkSceneForced())
+        fhVkSceneBegin(Camera_GetViewMatrix(), Camera_GetProjectionMatrix(),
+                       sReflectionsDrawn || sWaterDrawn || fhAuditShading());
+}
+
+void fhRtEndObjects(void)
+{
+    fhVkSceneEnd();
+    if (fhVkSceneActive())
+    {
+        u8 red;
+        u8 green;
+        u8 blue;
+        objGetSunColor(0, &red, &green, &blue);
+        fhVkSceneSetTerrainColor(red / 255.0f, green / 255.0f, blue / 255.0f);
+        fhVkSceneAnimate(fhRtReadLayers);
+        fhVkSceneLightTerrain(fhRtLightSurface);
+        fhRtAddTerrain();
+    }
+}
+

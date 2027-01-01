@@ -11,6 +11,7 @@
 #include "foxhollow_mods.h"
 #include "foxhollow_quit.h"
 #include "foxhollow_splash.h"
+#include "foxhollow_vk.h"
 #include "shim_log.h"
 
 typedef void (*VIRetraceCallback)(u32 retraceCount);
@@ -67,6 +68,7 @@ static void wait_for_retrace_deadline(void) {
 static void shutdown_and_exit(void) {
   fhAutosaveShutdown();
   fhModsShutdown();
+  fhVkShutdown();
   aurora_dvd_close();
   aurora_shutdown();
   exit(0);

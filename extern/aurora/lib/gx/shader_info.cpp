@@ -21,6 +21,8 @@ bool uses_konst(const TevStage& stage) {
 
 float konst_fraction(u32 sel) { return static_cast<float>(8 - sel) / 8.f; }
 
+} // namespace
+
 Vec4<float> resolve_konst(GXTevKColorSel kcSel, GXTevKAlphaSel kaSel) {
   const auto& kcolors = g_gxState.kcolors;
   Vec4<float> out{0.f, 0.f, 0.f, 0.f};
@@ -54,6 +56,7 @@ Vec4<float> resolve_konst(GXTevKColorSel kcSel, GXTevKAlphaSel kaSel) {
   return out;
 }
 
+namespace {
 Vec4<float> texture_size_bias(const gfx::TextureBind& tex) {
   auto width = static_cast<float>(tex.texObj.width());
   auto height = static_cast<float>(tex.texObj.height());

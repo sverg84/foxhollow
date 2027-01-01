@@ -680,6 +680,8 @@ uintptr_t gObjCachedModel;
 uintptr_t gObjCachedTexture;
 u8 gObjRenderSetupDone;
 u8 gObjRenderingShadowPass;
+static u8 gObjCapturePass;
+static u8 gObjModelDrawn;
 u8 gObjOverrideColorPending;
 MtxPtr curObjMtx;
 u8 lbl_803DCC20;
@@ -1808,7 +1810,7 @@ static void modelDoAltRenderInstrs(GameObject* obj, GameObject* obj2, u8* m, int
             PSMTXCopy((MtxPtr)gObjJointMtxTemp, (MtxPtr)(f32*)ObjModel_GetJointMatrix((u8*)am, 0));
             gModelMtxCacheState = 3;
         }
-        {
+        if (gObjCapturePass == 0) {
             ObjHitsPriorityState* hitState = (ObjHitsPriorityState*)obj->anim.hitReactState;
             if (hitState != NULL) {
                 hitState->resetHitboxMode--;
@@ -2248,7 +2250,8 @@ void modelDoRenderInstrs(GameObject* obj, GameObject* obj2, u8* m, u8 passMask) 
                                            (u8**)((ObjModel*)am)->blendAnimData, ((ModelFileHeader*)m)->flags24 & 8);
             }
         }
-        if (((ModelFileHeader*)m)->hitVolumeCount != 0) {
+        if (gObjCapturePass != 0) {
+        } else if (((ModelFileHeader*)m)->hitVolumeCount != 0) {
             objUpdateHitSpheres((u8*)am, m, (u8*)obj, NULL, (u8*)obj2);
         } else {
             ObjHitsPriorityState* hitState = (ObjHitsPriorityState*)obj->anim.hitReactState;
@@ -2791,6 +2794,7 @@ void objRenderModel(GameObject* obj) {
         curObjMtx = 0;
         return;
     }
+    gObjModelDrawn = 1;
     {
         ModelFileHeader* m0 = ((ObjModel*)model)->file;
         if (m0->flags & 0x8000) {
@@ -2808,7 +2812,7 @@ void objRenderModel(GameObject* obj) {
             }
         }
     }
-    if (OBJPRINT_MODEL_DEF(obj)->shadowType != 4) {
+    if (OBJPRINT_MODEL_DEF(obj)->shadowType != 4 || gObjCapturePass != 0) {
         return;
     }
     if (gObjRenderingShadowPass != 0) {
@@ -2863,6 +2867,27 @@ void objRenderModel(GameObject* obj) {
 
 void objSetRenderingShadowPass(u8 x) {
     gObjRenderingShadowPass = x;
+}
+
+void objSetCapturePass(u8 enabled) {
+    static MtxPtr savedMtx;
+    static u8 savedColorPending;
+    if (enabled != 0) {
+        savedMtx = curObjMtx;
+        savedColorPending = gObjOverrideColorPending;
+        curObjMtx = 0;
+        gObjOverrideColorPending = 0;
+    } else {
+        curObjMtx = savedMtx;
+        gObjOverrideColorPending = savedColorPending;
+    }
+    gObjCapturePass = enabled;
+}
+
+u8 objTakeModelDrawn(void) {
+    const u8 drawn = gObjModelDrawn;
+    gObjModelDrawn = 0;
+    return drawn;
 }
 
 u8 gObjGxPosMtxIdTable[12] = {0x00, 0x03, 0x06, 0x09, 0x0C, 0x0F, 0x12, 0x15, 0x18, 0x1B, 0x00, 0x00};

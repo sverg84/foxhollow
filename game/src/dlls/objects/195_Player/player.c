@@ -436,6 +436,44 @@ void playerDoTailAnims(GameObject* obj, void* statep) {
     }
 }
 
+#define PLAYER_CHAIN_NODE_LIMIT 16
+
+u32 sfaRandState(void);
+void sfaSrand(u32 seed);
+
+static void playerCaptureTail(GameObject* obj, void* statep) {
+    static ObjModelChainNode nodes[PLAYER_CHAIN_NODE_LIMIT];
+    const u32 seed = sfaRandState();
+    ObjModelChain chain;
+    size_t size;
+    if (gPlayerModelChain == NULL || gPlayerModelChain->count != 1 ||
+        gPlayerModelChain->entries->nodeCount >= PLAYER_CHAIN_NODE_LIMIT) {
+        return;
+    }
+    size = (gPlayerModelChain->entries->nodeCount + 1) * sizeof(nodes[0]);
+    chain = *gPlayerModelChain;
+    memcpy(nodes, chain.entries->nodes, size);
+    playerDoTailAnims(obj, statep);
+    memcpy(chain.entries->nodes, nodes, size);
+    *gPlayerModelChain = chain;
+    sfaSrand(seed);
+}
+
+void playerCapture(GameObject* obj) {
+    const PlayerState* inner = obj->extra;
+    if ((inner->flags360 & 0x4001) != 0) {
+        return;
+    }
+    if ((inner->flags360 & PLAYER_FLAG_WORLDPOS_OVERRIDE) != 0) {
+        obj->anim.localPosX = obj->anim.modelState->overrideWorldPosX;
+        obj->anim.localPosY = obj->anim.modelState->overrideWorldPosY;
+        obj->anim.localPosZ = obj->anim.modelState->overrideWorldPosZ;
+    }
+    obj->anim.localPosY += inner->sinkOffsetY;
+    obj->afterBonesCallback = playerCaptureTail;
+    objRenderModel(obj);
+}
+
 static inline ObjModel* Player_GetActiveModel(GameObject* obj) {
     ObjAnimComponent* objAnim = (ObjAnimComponent*)obj;
     return (ObjModel*)objAnim->modelBanks[objAnim->bankIndex];

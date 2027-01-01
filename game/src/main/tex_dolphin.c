@@ -1,3 +1,4 @@
+#include "foxhollow_vk.h"
 #include "main/map_block.h"
 #include "main/texture.h"
 #include "track/intersect_depth_state.h"
@@ -1481,6 +1482,8 @@ static inline void* mapBlockRelocatePointer(MapBlockData* block, void* offset)
 void MapBlock_init(MapBlockData* block)
 {
     int i;
+
+    fhVkSceneInvalidateBlock(block);
 
     if (block->textures != NULL)
         block->textures = mapBlockRelocatePointer(block, block->textures);

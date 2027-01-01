@@ -1,3 +1,4 @@
+#include "foxhollow_rt.h"
 #include "game/objects/object.h"
 #include "main/dll/player.h"
 #include "main/frame_timing.h"
@@ -335,6 +336,7 @@ void getVisibleObjects(s8* opacity) {
     f32 depth;
 
     newShadowsBeginFrame();
+    fhRtBeginHiddenObjects();
     objects = ObjList_GetObjects((int*)0, 0);
     part = ObjList_PartitionForRender(&count);
     i = 0;
@@ -419,6 +421,7 @@ void getVisibleObjects(s8* opacity) {
                     }
                 }
             } else {
+                fhRtHideObject(o);
                 ObjHitsPriorityState* hitState = (ObjHitsPriorityState*)o->anim.hitReactState;
                 if (hitState != NULL && (hitState->shapeFlags & 0x30) != 0) {
                     hitState->resetHitboxMode = 2;
@@ -461,7 +464,10 @@ static void renderObjects(s8* opacity) {
             if ((flags & OBJDEF_FLAG_RUNTIME_BATCHABLE) == 0) {
                 (*gModgfxInterface)->renderEffects(NULL, 0, 0, 1, obj);
             }
+            objTakeModelDrawn();
+            fhRtMarkObject(obj);
             objRender(0, 0, 0, 0, (GameObject*)obj, 1);
+            fhRtObjectDrawn(obj, objTakeModelDrawn());
             p = (int*)obj->anim.modelState;
             if (p != NULL && obj->anim.modelState->shadowCastSlot != NULL) {
                 LightmapQEnt* qe;
@@ -656,9 +662,14 @@ void sceneDraw(void) {
     GXSetChanCtrl(GX_COLOR1A1, GX_FALSE, GX_SRC_REG, GX_SRC_REG, GX_LIGHT_NULL, GX_DF_NONE, GX_AF_NONE);
     GXSetChanAmbColor(GX_COLOR0, c);
     GXSetNumChans(1);
+    fhRtBeginTerrain();
     renderSceneGeometry(0, gMapBlockDrawOrderFrontToBack);
+    fhRtEndTerrain();
     objRenderInvalidateStateCache();
+    fhRtBeginObjects();
     renderObjects(buf);
+    fhRtCaptureHiddenObjects();
+    fhRtEndObjects();
     if (CameraShake_IsActive() != 0 || (int)bEnableMotionBlur != 0) {
         renderMotionBlur(gMotionBlurAmount);
     }

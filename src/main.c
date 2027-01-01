@@ -12,6 +12,7 @@
 #include "foxhollow_crash.h"
 #include "foxhollow_mods.h"
 #include "foxhollow_splash.h"
+#include "foxhollow_vk.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -169,9 +170,11 @@ int main(int argc, char* argv[]) {
 
   fhSwapEffectTables();
   fhModsInit(argc, argv, info.userPath);
+  fhVkInit();
 
   if (!fhSplashRun()) {
     fhModsShutdown();
+    fhVkShutdown();
     aurora_dvd_close();
     aurora_shutdown();
     return 0;
