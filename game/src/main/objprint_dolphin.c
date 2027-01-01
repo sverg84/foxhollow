@@ -67,6 +67,7 @@
 #include "dolphin/os.h"
 #include "dolphin/mtx/vec.h"
 #include "main/objprint_dolphin_internal.h"
+#include "foxhollow_rt.h"
 
 extern s32 gModelMtxCacheState;
 extern s32 gObjFuzzLayerIndex;
@@ -2795,7 +2796,10 @@ void objRenderModel(GameObject* obj) {
         return;
     }
     gObjModelDrawn = 1;
-    {
+    const int part = fhRtDrawPart();
+    if (part == FH_RT_DRAW_CHILDREN) {
+        curObjMtx = 0;
+    } else {
         ModelFileHeader* m0 = ((ObjModel*)model)->file;
         if (m0->flags & 0x8000) {
             modelDoAltRenderInstrs(obj, obj->ownerObj ? obj->ownerObj : obj, (u8*)m0, 0);
@@ -2803,6 +2807,10 @@ void objRenderModel(GameObject* obj) {
             modelDoRenderInstrs(obj, obj->ownerObj ? obj->ownerObj : obj, (u8*)m0, 0);
         }
     }
+    if (part == FH_RT_DRAW_HULL) {
+        return;
+    }
+    fhRtSetDrawPart(FH_RT_DRAW_ALL);
     {
         int i = 0;
         for (; i < obj->childCount; i++) {
@@ -2812,6 +2820,7 @@ void objRenderModel(GameObject* obj) {
             }
         }
     }
+    fhRtSetDrawPart(part);
     if (OBJPRINT_MODEL_DEF(obj)->shadowType != 4 || gObjCapturePass != 0) {
         return;
     }

@@ -23,11 +23,13 @@
 #include "main/dll/savegame.h"
 #include "main/dll/savegame_load.h"
 #include "main/gamebits.h"
+#include "main/map_load.h"
 #include "main/mldf_fileid.h"
 #include "main/model_light.h"
 #include "main/obj_list.h"
 #include "main/objanim_internal.h"
 #include "main/pi_data_file.h"
+#include "main/pi_dolphin.h"
 #include "main/rcp_dolphin.h"
 #include "main/shader.h"
 #include "main/sky_state.h"
@@ -58,6 +60,7 @@ void sfaSrand(u32 seed);
 
 extern u8 gWarpRequested;
 extern s16 gArrivedWarpIndex;
+GameObject* getArwing(void);
 extern u8* gSkyState;
 extern ModelLightStruct* gModelLightList[FH_TEST_LIGHT_LIMIT];
 extern u8 gModelLightCount;
@@ -110,6 +113,8 @@ typedef struct FhTestSpot {
   int bitCount;
   int hasMap;
   int map;
+  int hasPair;
+  int pair[2];
   f32 shotTime;
   f32 area[4];
   char modes[FH_TEST_LIST_SIZE];
@@ -175,6 +180,11 @@ static FhTestRate sCappedRate;
 static float sSamples[FH_TEST_SAMPLE_LIMIT];
 static int sSampleCount;
 static int sResizeFrame;
+
+static GameObject* test_player(void) {
+  GameObject* player = Obj_GetPlayerObject();
+  return player != NULL ? player : getArwing();
+}
 
 static void test_fail(const char* reason) {
   fprintf(stderr, "[test] failed: %s\n", reason);
@@ -261,6 +271,12 @@ static int parse_bit(const char* text, FhTestSpot* spot) {
   return end != text && *end == ',' && parse_int(end + 1, &bit[1]);
 }
 
+static int parse_pair(const char* text, FhTestSpot* spot) {
+  char* end;
+  spot->pair[0] = (int)strtol(text, &end, 0);
+  return end != text && *end == ',' && parse_int(end + 1, &spot->pair[1]);
+}
+
 static int parse_spot(char** cursor) {
   FhTestSpot* spot = &sSpots[sSpotCount];
   const char* name = SDL_strtok_r(NULL, " \t", cursor);
@@ -302,6 +318,8 @@ static int parse_spot(char** cursor) {
       ok = parse_bit(value, spot);
     } else if (strcmp(token, "map") == 0) {
       ok = spot->hasMap = parse_int(value, &spot->map);
+    } else if (strcmp(token, "pair") == 0) {
+      ok = spot->hasPair = parse_pair(value, spot);
     } else if (strcmp(token, "modes") == 0) {
       ok = snprintf(spot->modes, sizeof(spot->modes), ",%s,", value) < (int)sizeof(spot->modes);
     } else if (strcmp(token, "area") == 0) {
@@ -614,15 +632,18 @@ static void write_objects(const GameObject* player) {
 }
 
 static void write_lights(const GameObject* player) {
+  float sun[3];
+  fhRtSunDirection(sun);
+  fprintf(sDetails, "sun dir=%.2f,%.2f,%.2f\n", sun[0], sun[1], sun[2]);
   int i;
   for (i = 0; i < gModelLightCount && i < FH_TEST_LIGHT_LIMIT; i++) {
     const ModelLightStruct* light = gModelLightList[i];
     const GameObject* owner = light->owner;
-    fprintf(sDetails, "light owner_dll=%d on=%d kind=%d traced=%d away=%.0f range=%.0f color=%d,%d,%d pos=%.0f,%.0f,%.0f\n",
+    fprintf(sDetails, "light owner_dll=%d on=%d kind=%d traced=%d away=%.0f range=%.0f color=%d,%d,%d pos=%.0f,%.0f,%.0f dir=%.2f,%.2f,%.2f\n",
             owner != NULL && owner->anim.modelInstance != NULL ? owner->anim.modelInstance->dllId : -1,
             light->enabled, light->lightKind, fhRtIsLit(light), distance_to(player, light->worldX, light->worldY, light->worldZ),
             light->attenuationFar, light->diffuseColor[0], light->diffuseColor[1], light->diffuseColor[2],
-            light->worldX, light->worldY, light->worldZ);
+            light->worldX, light->worldY, light->worldZ, light->worldDirX, light->worldDirY, light->worldDirZ);
   }
 }
 
@@ -723,6 +744,12 @@ static void enter_spot(void) {
     test_fail("the warp number is too large");
     return;
   }
+  if (spot->hasPair) {
+    loadMapAndParent(spot->pair[0]);
+    unlockLevel(0, 0, 1);
+    lockLevel(mapGetDirIdx(spot->pair[0]), 0);
+    lockLevel(mapGetDirIdx(spot->pair[1]), 1);
+  }
   warpToMap(spot->warp, 0);
   if (spot->hasPosition) {
     gRcpPendingWarpDest.x = spot->position[0];
@@ -805,7 +832,7 @@ static FhTestRate finish_rate(void) {
 static void write_result(const FhTestRate* uncapped) {
   const FhTestSpot* spot = &sSpots[sSpot];
   const FhTestMode* mode = &sModes[sMode];
-  const GameObject* player = Obj_GetPlayerObject();
+  const GameObject* player = test_player();
   const Camera* camera = Camera_GetCurrent();
   int seconds = gSkyState != NULL ? (int)((SkyState*)gSkyState)->timeOfDay : 0;
 
@@ -859,7 +886,7 @@ void fhTestApplyPad(signed char* x, signed char* y, unsigned short* buttons) {
 }
 
 static int request_walk_frame(void) {
-  const GameObject* player = Obj_GetPlayerObject();
+  const GameObject* player = test_player();
   const Camera* camera = Camera_GetCurrent();
   char path[1024];
 
@@ -887,7 +914,7 @@ static int request_walk_frame(void) {
 static void update_walk(double elapsed) {
   const f32 shot = sSpots[sSpot].shotTime;
   if (shot > 0.0f && !sShotFired && elapsed >= shot) {
-    GameObject* player = Obj_GetPlayerObject();
+    GameObject* player = test_player();
     sShotFired = 1;
     staffShootFireball(player, player->extra, 0.0f);
   }
@@ -962,7 +989,7 @@ void fhTestUpdate(void) {
   if ((sState == FH_TEST_MEASURE_CAPPED || sState == FH_TEST_MEASURE_UNCAPPED) && sSampleCount < FH_TEST_SAMPLE_LIMIT) {
     sSamples[sSampleCount++] = (float)frameMs;
   }
-  if (sState > FH_TEST_WARPING && Obj_GetPlayerObject() == NULL) {
+  if (sState > FH_TEST_WARPING && test_player() == NULL) {
     test_fail("the player disappeared");
     return;
   }
@@ -972,7 +999,7 @@ void fhTestUpdate(void) {
   switch (sState) {
   case FH_TEST_LOADING:
   case FH_TEST_WARPING:
-    if (Obj_GetPlayerObject() != NULL && getSaveGameLoadStatus() == 0 && gWarpRequested == 0 &&
+    if (test_player() != NULL && getSaveGameLoadStatus() == 0 && gWarpRequested == 0 &&
         gArrivedWarpIndex < 0) {
       if (sState == FH_TEST_WARPING) {
         enter_state(FH_TEST_SETTLING);

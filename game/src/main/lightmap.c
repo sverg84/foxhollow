@@ -384,11 +384,11 @@ void getVisibleObjects(s8* opacity) {
                     const int early = fhRtDrawsEarly(o);
                     key = 0;
                     model = Obj_GetActiveModel(o);
-                    if (o->anim.renderAlpha == 0xff && ((o->anim.flags & 0x80) == 0 || early) &&
+                    if (o->anim.renderAlpha == 0xff && (o->anim.flags & 0x80) == 0 && !early &&
                         ((tf = o->anim.modelInstance->flags) & OBJDEF_FLAG_FORCE_ALPHA_SORT) == 0 &&
                         model->renderAttachment == NULL) {
                         key |= 0x80000000;
-                        sortDepth = early ? 0 : 1000 - (depthInt & 0xffff);
+                        sortDepth = 1000 - (depthInt & 0xffff);
                         if ((tf & OBJDEF_FLAG_RUNTIME_BATCHABLE) != 0 &&
                             (o->colorFadeFlags & OBJ_COLOR_FADE_FLAG_ACTIVE) == 0) {
                             key |= 0x40000000LL;
@@ -405,6 +405,11 @@ void getVisibleObjects(s8* opacity) {
                             gLightmapDrawQueueCount++;
                         }
                     } else {
+                        if (early) {
+                            fhRtAddHull(o);
+                            gVisibleObjectSortKeys[gVisibleObjectSortKeyCount] = (i & 0x3ff) | 0x80000000;
+                            gVisibleObjectSortKeyCount++;
+                        }
                         if ((o->anim.modelInstance->flags & OBJDEF_FLAG_DEFERRED_RENDER) != 0 ||
                             (o->anim.modelInstance->renderFlags & OBJDEF_RENDERFLAG_DEFERRED_RENDER) != 0) {
                             mode = 0x1f;
@@ -463,11 +468,18 @@ static void renderObjects(s8* opacity) {
                 sLightmapDeferredObjects[slot] = obj;
             }
         } else {
-            if ((flags & OBJDEF_FLAG_RUNTIME_BATCHABLE) == 0) {
+            if ((flags & OBJDEF_FLAG_RUNTIME_BATCHABLE) == 0 && !fhRtDrawsEarly(obj)) {
                 (*gModgfxInterface)->renderEffects(NULL, 0, 0, 1, obj);
             }
             objTakeModelDrawn();
             fhRtMarkObject(obj);
+            if (fhRtDrawsEarly(obj)) {
+                fhRtSetDrawPart(FH_RT_DRAW_HULL);
+                objRender(0, 0, 0, 0, (GameObject*)obj, 1);
+                fhRtSetDrawPart(FH_RT_DRAW_ALL);
+                fhRtObjectDrawn(obj, objTakeModelDrawn());
+                continue;
+            }
             objRender(0, 0, 0, 0, (GameObject*)obj, 1);
             fhRtObjectDrawn(obj, objTakeModelDrawn());
             p = (int*)obj->anim.modelState;

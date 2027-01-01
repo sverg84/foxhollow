@@ -65,6 +65,7 @@ static int sHiddenCount;
 static GameObject* sFaded[FH_RT_FADED_LIMIT];
 static f32 sHulls[FH_RT_HULL_LIMIT][3];
 static int sHullCount;
+static int sDrawPart;
 
 static FhRtKnownObject* fhRtFindKnown(const GameObject* obj, int add)
 {
@@ -106,8 +107,27 @@ static int fhRtIsArwing(const GameObject* obj)
 
 int fhRtDrawsEarly(const GameObject* obj)
 {
+    const ObjModel* model;
     if (!fhRtIsArwing(obj) || !(fhRtShadows() || fhRtLights() || fhRtAmbient() || fhRtReflections() || fhRtWater()))
         return 0;
+    model = obj->anim.modelBanks != NULL ? obj->anim.modelBanks[obj->anim.bankIndex] : NULL;
+    return model != NULL && model->renderAttachment == NULL && obj->anim.renderAlpha == 0xff &&
+           (obj->anim.modelInstance->flags & (OBJDEF_FLAG_FORCE_ALPHA_SORT | OBJDEF_FLAG_DEFERRED_RENDER)) == 0 &&
+           (obj->anim.modelInstance->renderFlags & OBJDEF_RENDERFLAG_DEFERRED_RENDER) == 0;
+}
+
+void fhRtSetDrawPart(int part)
+{
+    sDrawPart = part;
+}
+
+int fhRtDrawPart(void)
+{
+    return sDrawPart;
+}
+
+void fhRtAddHull(const GameObject* obj)
+{
     if (sHullCount < FH_RT_HULL_LIMIT)
     {
         sHulls[sHullCount][0] = obj->anim.worldPosX - playerMapOffsetX;
@@ -115,7 +135,6 @@ int fhRtDrawsEarly(const GameObject* obj)
         sHulls[sHullCount][2] = obj->anim.worldPosZ - playerMapOffsetZ;
         sHullCount++;
     }
-    return 1;
 }
 
 int fhRtHullInView(void)

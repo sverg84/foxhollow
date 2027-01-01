@@ -25,6 +25,7 @@
 #include "sys/objects.h"
 #include "sys/objects/lifecycle.h"
 #include "main/mapEventTypes.h"
+#include "foxhollow_rt.h"
 
 #define LANDED_ARWING_TARGET_OBJECT_GROUP     0xF
 #define LANDED_ARWING_CHILD_OBJECT_SETUP_SIZE 0x24
@@ -164,7 +165,9 @@ static void landed_arwing_runTargetSequence(GameObject* obj) {
 void landed_arwing_render(GameObject* obj, int renderArg2, int renderArg3, int renderArg4, int renderArg5, s8 visible) {
     if (visible != 0) {
         objRenderModelAndHitVolumes(obj, renderArg2, renderArg3, renderArg4, renderArg5, 1.0f);
-        landed_arwing_renderPathEffects(obj);
+        if (fhRtDrawPart() != FH_RT_DRAW_HULL) {
+            landed_arwing_renderPathEffects(obj);
+        }
     }
 }
 

@@ -45,6 +45,7 @@
 #include "main/track_dolphin_shadow.h"
 #include "dolphin/mtx/vec.h"
 #include "main/vecmath.h"
+#include "foxhollow_rt.h"
 
 typedef struct SkyColor {
     u8 r;
@@ -1130,6 +1131,13 @@ void skyUpdateShadowLightDirection(void) {
             (*gCloudActionInterface)
                 ->func08Nop(-(*gSkyTimeOfDayLighting.moonDirection), gSkyTimeOfDayLighting.moonDirection[1],
                             -gSkyTimeOfDayLighting.moonDirection[2], 0);
+        }
+        {
+            const SkyState* state = (const SkyState*)gSkyState;
+            if (gSkyOverrideLightDirectionEnabled == 0 && state->lights[state->currentLightIndex].flags.active != 0) {
+                const SkyLight* light = &state->lights[2];
+                fhRtSetSunDirection(-light->directionX, -light->directionY, -light->directionZ, -light->directionY);
+            }
         }
     }
 }
