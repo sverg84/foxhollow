@@ -115,6 +115,14 @@ list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollo
 list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_ui.cpp)
 list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_controls.cpp)
 list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_splash.cpp)
+list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_vk_device.cpp)
+list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_vk_buffer.cpp)
+list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_vk_share.cpp)
+list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_vk_frame.cpp)
+list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_vk_timing.cpp)
+if (WIN32)
+    list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_vk_share_d3d12.cpp)
+endif ()
 list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/net/session.cpp)
 if (WIN32)
     list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/net/websocket_winhttp.cpp)
@@ -129,6 +137,15 @@ else ()
 endif ()
 
 include(FetchContent)
+FetchContent_Declare(vulkan_headers
+        URL https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/vulkan-sdk-1.4.363.0.tar.gz
+        URL_HASH SHA256=4a078be12bef21cfebc09d878b77a63cff9d68f899254a0b00d0e37ef73e7f7e
+        DOWNLOAD_EXTRACT_TIMESTAMP FALSE
+        EXCLUDE_FROM_ALL)
+set(VULKAN_HEADERS_ENABLE_MODULE OFF CACHE BOOL "" FORCE)
+set(VULKAN_HEADERS_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
+set(VULKAN_HEADERS_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(vulkan_headers)
 FetchContent_GetProperties(imgui)
 set(FOXHOLLOW_SPLASH_FONT ${imgui_SOURCE_DIR}/misc/fonts/Roboto-Medium.ttf)
 if (NOT EXISTS ${FOXHOLLOW_SPLASH_FONT})
@@ -173,9 +190,9 @@ endif ()
 target_compile_options(port_shims PRIVATE
         $<$<COMPILE_LANGUAGE:C>:${FOXHOLLOW_C_DIALECT_FLAGS}>
         $<$<COMPILE_LANGUAGE:CXX>:${FOXHOLLOW_CXX_DIALECT_FLAGS}>)
-target_link_libraries(port_shims PRIVATE aurora::core borealis::crash nlohmann_json::nlohmann_json musyx)
+target_link_libraries(port_shims PRIVATE Vulkan::Headers aurora::core dawn::webgpu_dawn borealis::crash nlohmann_json::nlohmann_json musyx)
 if (WIN32)
-    target_link_libraries(port_shims PRIVATE winhttp)
+    target_link_libraries(port_shims PRIVATE winhttp dxguid)
 elseif (APPLE)
     find_library(FOXHOLLOW_FOUNDATION_FRAMEWORK Foundation REQUIRED)
     target_link_libraries(port_shims PRIVATE ${FOXHOLLOW_FOUNDATION_FRAMEWORK})

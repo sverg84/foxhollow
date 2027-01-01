@@ -970,6 +970,10 @@ bool initialize(AuroraBackend auroraBackend, bool allowCpu) {
       } else if (feature == wgpu::FeatureName::ClipDistances) {
         clipDistancesSupported = true;
       }
+      if (feature == wgpu::FeatureName::SharedTextureMemoryDXGISharedHandle ||
+          feature == wgpu::FeatureName::SharedFenceDXGISharedHandle) {
+        requiredFeatures.push_back(feature);
+      }
 #ifdef TRACY_ENABLE
       if (feature == wgpu::FeatureName::TimestampQuery) {
         requiredFeatures.push_back(feature);
