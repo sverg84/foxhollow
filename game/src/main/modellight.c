@@ -1,3 +1,4 @@
+#include "foxhollow_rt.h"
 #include "dolphin/mtx.h"
 #include "main/shader.h"
 #include "main/dll/ivec3_struct.h"
@@ -1191,7 +1192,7 @@ void modelLightStruct_selectBrightestAabbLights(f32 minX, f32 minY, f32 minZ, f3
     {
         light = gModelLightList[i];
         if (light->enabled != 0 && light->lightKind == MODEL_LIGHT_KIND_POINT && light->attenuationFar > 0.0f &&
-            light->affectsAabbLightSelection != 0)
+            (light->affectsAabbLightSelection != 0 || fhRtTerrainUsesAllLights()))
         {
             PSVECSubtract((Vec*)center, (Vec*)&light->worldX, (Vec*)delta);
             dist = PSVECMag((Vec*)delta);

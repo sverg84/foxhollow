@@ -1,0 +1,65 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+#include "shadow_common.glsl"
+#include "filter_common.glsl"
+#include "light_common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+vec3 filter_light(ivec2 pixel, ivec2 size, vec3 center, vec4 surface) {
+  const vec4 own = imageLoad(light_smoothed, pixel);
+  const float radius = min(own.a * SPREAD_SHARE, RADIUS_LIMIT);
+  if (params.filtered == 0u || radius < 1.0) {
+    return own.rgb;
+  }
+  const vec3 normal = unpack_normal(surface.zw);
+  const float reach = surface_bias(center.z);
+  vec3 visible = own.rgb;
+  float total = 1.0;
+  for (int i = 0; i < FINISH_POINTS; ++i) {
+    const ivec2 at = finish_point(i, radius, pixel, size);
+    if (imageLoad(traced, at).x != surface.x || !same_surface(at, size, center, normal, reach)) {
+      continue;
+    }
+    visible += imageLoad(light_smoothed, at).rgb;
+    total += 1.0;
+  }
+  return visible / total;
+}
+
+vec4 light_pixel(ivec2 pixel, ivec2 size) {
+  const vec4 surface = imageLoad(traced, pixel);
+  const uint lit = uint(surface.x);
+  if (lit == LIT_NONE) {
+    return vec4(0.0, 0.0, 0.0, 1.0);
+  }
+  const vec3 center = view_position(pixel, size).xyz;
+  const vec3 position = to_scene(vec4(center, 1.0));
+  const vec3 normal = normalize(to_scene(vec4(unpack_normal(surface.zw), 0.0)));
+  const vec3 visible = filter_light(pixel, size, center, surface);
+  vec3 total = vec3(0.0);
+  for (uint i = 0; i < params.lights.count; ++i) {
+    const vec3 energy = light_energy(params.lights.items[i], position, normal, lit == LIT_ADDED);
+    total += lit == LIT_ADDED ? energy : vec3(strongest(energy));
+  }
+  if (lit == LIT_ADDED) {
+    return vec4(total * visible * params.lights.brightness, 1.0);
+  }
+  if (lit == LIT_OBJECT) {
+    const float ambient = params.lights.ambient;
+    const float kept = min(ambient + total.x * visible.x, 1.0) / max(min(ambient + total.x, 1.0), 1e-3);
+    return vec4(0.0, 0.0, 0.0, max(kept, OBJECT_FLOOR));
+  }
+  const float ratio = max(visible.x, lit == LIT_MODULATED ? MODULATED_FLOOR : BLENDED_FLOOR);
+  return vec4(0.0, 0.0, 0.0, mix(1.0, ratio, smoothstep(0.0, SHADED_ENERGY, total.x)));
+}
+
+void main() {
+  const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+  const ivec2 size = imageSize(scene_depth);
+  if (any(greaterThanEqual(pixel, size))) {
+    return;
+  }
+  imageStore(light_result, pixel, light_pixel(pixel, size));
+}

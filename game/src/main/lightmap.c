@@ -670,6 +670,8 @@ void sceneDraw(void) {
     renderObjects(buf);
     fhRtCaptureHiddenObjects();
     fhRtEndObjects();
+    fhRtRenderSceneLights();
+    fhRtRenderSceneShadows();
     if (CameraShake_IsActive() != 0 || (int)bEnableMotionBlur != 0) {
         renderMotionBlur(gMotionBlurAmount);
     }

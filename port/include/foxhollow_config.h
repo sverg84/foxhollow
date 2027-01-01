@@ -3,6 +3,7 @@
 
 #include <aurora/aurora.h>
 #include <dolphin/types.h>
+#include <stddef.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -14,15 +15,71 @@ typedef enum {
   FH_SCREEN_STYLE_WIDE
 } FhScreenStyle;
 
+typedef enum {
+  FH_SETTING_FULLSCREEN = 0,
+  FH_SETTING_SCREEN_STYLE,
+  FH_SETTING_RENDER_SCALE,
+  FH_SETTING_VSYNC,
+  FH_SETTING_FRAME_LIMIT,
+  FH_SETTING_RENDERER,
+  FH_SETTING_WAIT_FOR_SHADERS,
+  FH_SETTING_RT_SHADOWS,
+  FH_SETTING_RT_SHADOW_STRENGTH,
+  FH_SETTING_RT_HARDWARE,
+  FH_SETTING_RT_SUN_SIZE,
+  FH_SETTING_RT_LIGHTS,
+  FH_SETTING_RT_EXTRA_LIGHTS,
+  FH_SETTING_RT_LIGHT_BRIGHTNESS,
+  FH_SETTING_RT_TORCH_RANGE,
+  FH_SETTING_RT_TORCH_SIZE,
+  FH_SETTING_COUNT
+} FhSettingId;
+
+typedef struct {
+  const char* section;
+  const char* key;
+  const char* env;
+  const char* const* choices;
+  int whole;
+  f32 minimum;
+  f32 maximum;
+  f32 fallback;
+} FhSettingInfo;
+
+const FhSettingInfo* fhSettingInfo(FhSettingId id);
+f32 fhSettingValue(FhSettingId id);
+f32 fhSettingStored(FhSettingId id);
+int fhSettingOverridden(FhSettingId id);
+void fhSettingChange(FhSettingId id, f32 value);
+int fhSettingParse(FhSettingId id, const char* text, f32* out);
+void fhSettingFormat(FhSettingId id, f32 value, char* out, size_t capacity);
+
 FhScreenStyle fhConfigScreenStyle(void);
 int fhConfigScreenStyleIsForced(void);
 int fhConfigScreenStyleIsWide(void);
 f32 fhConfigDisplayAspect(void);
 int fhConfigFullscreen(void);
 int fhConfigVsync(void);
+int fhConfigWaitForShaders(void);
 int fhConfigFrameLimit(void);
+void fhConfigSetFrameLimit(int limit);
 f32 fhConfigRenderScale(void);
 AuroraBackend fhConfigBackend(void);
+int fhConfigRtShadows(void);
+f32 fhConfigRtShadowStrength(void);
+int fhConfigRtHardware(void);
+f32 fhConfigRtSunSize(void);
+int fhConfigRtLights(void);
+f32 fhConfigRtLightBrightness(void);
+f32 fhConfigRtTorchRange(void);
+f32 fhConfigRtTorchSize(void);
+int fhConfigRtExtraLights(void);
+int fhConfigRtDebug(void);
+void fhConfigSetRt(int shadows, int lights, int extraLights, int debug);
+void fhConfigSetRtHardware(int hardware);
+void fhConfigSetRtSunSize(f32 size);
+void fhConfigSetRtTorchRange(f32 range);
+void fhConfigSetRtTorchSize(f32 size);
 int fhConfigRevision(void);
 int fhConfigLanguage(void);
 const char* fhConfigMemoryCardPath(void);

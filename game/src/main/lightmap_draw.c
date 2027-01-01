@@ -40,6 +40,7 @@
 #include "main/dll/player.h"
 #include "main/dll_000A_expgfx.h"
 #include "foxhollow_config.h"
+#include "foxhollow_rt.h"
 
 extern f32 widescreenAspect;
 
@@ -75,6 +76,9 @@ typedef struct LightmapDrawEntry
     u32 sortKey;
     s32 type;
 } LightmapDrawEntry;
+
+#define LIGHTMAP_DRAW_GRASS 6
+#define LIGHTMAP_DRAW_DONE 10
 
 typedef union LightmapDrawItem
 {
@@ -382,7 +386,10 @@ void mapBlockRenderMain(MapBlockBoundsRec* bounds, MapBlockData* block, float* v
     modelRenderInstrsState_init(&state, block->renderInstrsMain, countShifted, countShifted);
     modelRenderInstrsState_setBit(&state, bounds->renderBitOffset);
     state.bit += 4;
-    mapBlockRender_drawDimmedAabbLights(bounds, block, viewMtx);
+    s0 = state.instrs + (state.bit >> 3);
+    v = ((s0[0] | ((u32)s0[1] << 8)) >> (state.bit & 7)) & 0x3f;
+    mapBlockRender_drawDimmedAabbLights(bounds, block, viewMtx,
+                                        fhRtReplacesTerrainLights(block->shaders[v].flags));
     newR = mapBlockRender_setLightmapShader(block, &state);
     state.bit += 4;
     mapBlockRender_setVtxDcrs(1, block, newR, &state);
@@ -522,6 +529,41 @@ static inline void lightmapSetObjAmbColor(void)
     GXSetNumChans(1);
 }
 
+static void lightmapDrawGrass(LightmapDrawEntry* entry)
+{
+    MapBlockData* block = entry->arg1.block;
+    f32 m[16];
+
+    GXSetChanCtrl(GX_COLOR0, GX_TRUE, GX_SRC_REG, GX_SRC_VTX, GX_LIGHT_NULL, GX_DF_NONE, GX_AF_NONE);
+    GXSetChanCtrl(GX_ALPHA0, GX_FALSE, GX_SRC_REG, GX_SRC_VTX, GX_LIGHT_NULL, GX_DF_NONE, GX_AF_NONE);
+    lightmapSetObjAmbColor();
+    PSMTXConcat((MtxPtr)Camera_GetViewMatrix(), block->transform, (MtxPtr)m);
+    setupToRenderMapBlock(block, m);
+    mapBlockRenderMain(entry->arg0.bounds, block, m);
+}
+
+void lightmapDrawQueuedGrass(void)
+{
+    LightmapDrawEntry* entries = (LightmapDrawEntry*)gLightmapDrawQueue;
+    int drawn = 0;
+    int i;
+
+    lightmap_sortTransparentDrawQueue();
+    for (i = 0; i < gLightmapDrawQueueCount; i++)
+    {
+        if (entries[i].type == LIGHTMAP_DRAW_GRASS)
+        {
+            lightmapDrawGrass(&entries[i]);
+            entries[i].type = LIGHTMAP_DRAW_DONE;
+            drawn = 1;
+        }
+    }
+    if (drawn)
+    {
+        objRenderInvalidateStateCache();
+    }
+}
+
 void sceneDrawTransparentPolys(void)
 {
     int i;
@@ -560,12 +602,16 @@ void sceneDrawTransparentPolys(void)
             break;
         case 2:
             Camera_ApplyDecalViewport();
+            objShadowSetFade(fhRtNativeShadowScale(entries[i].arg0.object));
             objShadowRender(entries[i].arg0.object, 0, 0, framesThisStep);
+            objShadowSetFade(1.0f);
             Camera_ApplyFullViewport();
             break;
         case 3:
             Camera_ApplyDecalViewport();
+            objShadowSetFade(fhRtNativeShadowScale(entries[i].arg0.object));
             objDrawGroundShadow(entries[i].arg0.object, Obj_GetActiveModel(entries[i].arg0.object));
+            objShadowSetFade(1.0f);
             Camera_ApplyFullViewport();
             break;
         case 4:
@@ -586,14 +632,8 @@ void sceneDrawTransparentPolys(void)
             setupToRenderMapBlock(item.block, m);
             mapBlockRenderWater(entries[i].arg0.bounds, entries[i].arg1.block, m);
             break;
-        case 6:
-            item.block = entries[i].arg1.block;
-            GXSetChanCtrl(GX_COLOR0, GX_TRUE, GX_SRC_REG, GX_SRC_VTX, GX_LIGHT_NULL, GX_DF_NONE, GX_AF_NONE);
-            GXSetChanCtrl(GX_ALPHA0, GX_FALSE, GX_SRC_REG, GX_SRC_VTX, GX_LIGHT_NULL, GX_DF_NONE, GX_AF_NONE);
-            lightmapSetObjAmbColor();
-            PSMTXConcat((MtxPtr)Camera_GetViewMatrix(), item.block->transform, (MtxPtr)m);
-            setupToRenderMapBlock(item.block, m);
-            mapBlockRenderMain(entries[i].arg0.bounds, entries[i].arg1.block, m);
+        case LIGHTMAP_DRAW_GRASS:
+            lightmapDrawGrass(&entries[i]);
             break;
         case 7:
             drawGlow(entries[i].arg0.value, entries[i].arg1.value);

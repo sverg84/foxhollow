@@ -954,6 +954,27 @@ extern "C" void fhVkSceneLightTerrain(void (*light)(const FhVkSurface*, const fl
   sScene.light = light;
 }
 
+extern "C" void fhVkSceneSetLights(const FhVkLight* lights, uint32_t count, float brightness) {
+  if (!sScene.scene) {
+    return;
+  }
+  const auto& color = sScene.terrainColor;
+  auto& table = sScene.scene->lights;
+  table.count = std::min(count, LightLimit);
+  table.brightness = brightness;
+  table.ambient = std::max({color[0], color[1], color[2]});
+  static_assert(sizeof(FhVkLight) == sizeof(Light));
+  std::memcpy(table.lights.data(), lights, table.count * sizeof(Light));
+}
+
+extern "C" void fhVkSceneSetProbes(const FhVkProbe* probes, uint32_t count) {
+  static_assert(sizeof(FhVkProbe) == sizeof(Probe) && FH_VK_PROBE_LIMIT == ProbeLimit);
+  if (sScene.scene) {
+    sScene.scene->probes.resize(std::min(count, ProbeLimit));
+    std::memcpy(sScene.scene->probes.data(), probes, sScene.scene->probes.size() * sizeof(Probe));
+  }
+}
+
 extern "C" void fhVkSceneAddBlock(const void* key, uint32_t part, const FhVkTriangles* terrain) {
   struct Vertex {
     std::array<float, 7> values;

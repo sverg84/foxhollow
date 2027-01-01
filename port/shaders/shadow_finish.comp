@@ -1,0 +1,36 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+#include "shadow_common.glsl"
+#include "filter_common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(constant_id = 0) const int RESULT = 0;
+
+void main() {
+  const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+  const ivec2 size = imageSize(scene_depth);
+  if (any(greaterThanEqual(pixel, size))) {
+    return;
+  }
+  const vec2 own = imageLoad(smoothed, pixel).xy;
+  const vec4 center = view_position(pixel, size);
+  const float radius = min(own.y * SPREAD_SHARE, RADIUS_LIMIT);
+  if (center.w == 0.0 || params.filtered == 0u || radius < 1.0) {
+    imageStore(results[RESULT], pixel, vec4(own.x));
+    return;
+  }
+  const vec3 normal = unpack_normal(imageLoad(traced, pixel).zw);
+  const float reach = surface_bias(center.z);
+  float visible = own.x;
+  float total = 1.0;
+  for (int i = 0; i < FINISH_POINTS; ++i) {
+    const ivec2 at = finish_point(i, radius, pixel, size);
+    if (!same_surface(at, size, center.xyz, normal, reach)) {
+      continue;
+    }
+    visible += imageLoad(smoothed, at).x;
+    total += 1.0;
+  }
+  imageStore(results[RESULT], pixel, vec4(visible / total));
+}

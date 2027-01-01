@@ -2,6 +2,7 @@
  * Warp-pad object: handles per-placement travel, progression gates, sequence
  * events, and environment restoration.
  */
+#include "foxhollow_rt.h"
 #include "dlls/objects/300_Transporter.h"
 
 #include "main/audio/sfx.h"
@@ -66,6 +67,34 @@ STATIC_ASSERT(offsetof(TransporterEffectParams, count) == 0x06);
 STATIC_ASSERT(offsetof(TransporterEffectParams, scale) == 0x08);
 STATIC_ASSERT(offsetof(TransporterEffectParams, pos) == 0x0C);
 STATIC_ASSERT(sizeof(TransporterEffectParams) == 0x18);
+
+static void Transporter_updateLight(GameObject* obj) {
+    static const f32 color[3] = {0.4f, 0.5f, 1.0f};
+    const TransporterState* state = obj->extra;
+    f32 level;
+    f32 surge = 0.0f;
+
+    if ((state->flags & (TRANSPORTER_FLAG_DISABLED | TRANSPORTER_FLAG_ENABLE_GAMEBIT_OFF)) != 0) {
+        level = 0.15f;
+    } else {
+        level = 0.35f;
+    }
+    if ((state->flags & TRANSPORTER_FLAG_WARP_A) != 0) {
+        level = 0.0f;
+    }
+    if ((state->flags & TRANSPORTER_FLAG_PULSE_FX) != 0) {
+        if (state->pulseTimer < WARP_PAD_PULSE_STAGE2_TIME) {
+            surge = state->pulseTimer / WARP_PAD_PULSE_STAGE2_TIME;
+            surge *= surge;
+        } else if (state->pulseTimer < WARP_PAD_PULSE_END_TIME) {
+            surge = (WARP_PAD_PULSE_END_TIME - state->pulseTimer) /
+                    (WARP_PAD_PULSE_END_TIME - WARP_PAD_PULSE_STAGE2_TIME);
+        }
+    }
+    level += (1.0f - level) * surge;
+    fhRtSetExtraLight(obj, obj->anim.worldPosX, obj->anim.worldPosY + 20.0f, obj->anim.worldPosZ, color, level,
+                      110.0f + 90.0f * surge);
+}
 
 void Transporter_updateEffects(GameObject* obj) {
     TransporterState* state;
@@ -160,6 +189,7 @@ void Transporter_updateEffects(GameObject* obj) {
         }
         state->pulseTimer += timeDelta;
     }
+    Transporter_updateLight(obj);
 }
 
 void Transporter_updateInteraction(GameObject* obj) {
@@ -455,6 +485,11 @@ int Transporter_getExtraSize(void) {
 void Transporter_render(void) {
 }
 
+static void Transporter_free(GameObject* obj, int mode) {
+    (void)mode;
+    fhRtReleaseExtraLight(obj);
+}
+
 void Transporter_hitDetect(GameObject* obj) {
     register uintptr_t self = (uintptr_t)obj;
     register TransporterPlacement* placement = (TransporterPlacement*)((GameObject*)self)->anim.placementData;
@@ -606,7 +641,7 @@ ObjectDescriptor gTransporterObjDescriptor = {
     Transporter_update,
     Transporter_hitDetect,
     gTransporterObjDescriptorRenderAdapter,
-    0,
+    Transporter_free,
     0,
     gTransporterObjDescriptorExtraSizeAdapter,
 };

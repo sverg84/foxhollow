@@ -1,0 +1,102 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+#include "trace_common.glsl"
+#include "light_common.glsl"
+
+#define BLOCKER_FLAGS gl_RayFlagsNoneEXT
+#define RUN_BLOCKER_QUERY(query) RUN_QUERY(query)
+#include "light_trace.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+uint read_lit(vec3 origin, vec3 normal, float bias) {
+  rayQueryEXT query;
+  rayQueryInitializeEXT(query, scene, gl_RayFlagsNoneEXT, MASK_TERRAIN | MASK_OBJECT, origin, 0.0, -normal,
+                        bias * 2.0 + 1.0);
+  RUN_QUERY(query)
+  if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) {
+    return LIT_NONE;
+  }
+  return params.geometries
+             .items[rayQueryGetIntersectionInstanceCustomIndexEXT(query, true) +
+                    rayQueryGetIntersectionGeometryIndexEXT(query, true)]
+             .flags >> LIT_SHIFT & 7u;
+}
+
+void store(ivec2 pixel, vec3 ratio, float spread, uint lit, vec3 normal) {
+  imageStore(light_traced, pixel, vec4(ratio, spread));
+  imageStore(traced, pixel, vec4(float(lit), 0.0, pack_normal(normal)));
+}
+
+void main() {
+  const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+  const ivec2 size = imageSize(scene_depth);
+  if (any(greaterThanEqual(pixel, size))) {
+    return;
+  }
+  const Surface surface = read_surface(pixel, size);
+  if (!surface.valid) {
+    store(pixel, vec3(1.0), 0.0, LIT_NONE, surface.normal);
+    return;
+  }
+  const vec3 normal = normalize(to_scene(vec4(surface.normal, 0.0)));
+  const vec3 position = to_scene(vec4(surface.position, 1.0));
+  const vec3 origin = position + normal * surface.bias;
+  const uint cell = PATTERN[(pixel.x & 3) + (pixel.y & 3) * 4];
+  const float points = float(params.rays * 16u);
+  const float pixel_size = -2.0 * surface.position.z / (abs(params.projection.z) * float(size.y));
+
+  uint lit = LIT_NONE;
+  bool known = false;
+  vec3 total = vec3(0.0);
+  vec3 visible = vec3(0.0);
+  float spread = 0.0;
+  float blocked = 0.0;
+  for (uint i = 0; i < params.lights.count; ++i) {
+    const Light light = params.lights.items[i];
+    vec3 energy = light_energy(light, position, normal, true);
+    if (strongest(energy) * params.lights.brightness < WEAKEST_LIGHT) {
+      continue;
+    }
+    if (!known) {
+      lit = read_lit(origin, normal, surface.bias);
+      known = true;
+    }
+    if (lit == LIT_NONE) {
+      break;
+    }
+    if (lit != LIT_ADDED) {
+      energy = vec3(strongest(light_energy(light, position, normal, false)));
+      if (energy.x < WEAKEST_LIGHT) {
+        continue;
+      }
+    }
+    const vec3 toward = light.position - origin;
+    const float distance = length(toward);
+    const vec3 direction = toward / max(distance, 1e-4);
+    const vec3 side = normalize(cross(direction, abs(direction.y) > 0.95 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0)));
+    const vec3 up = cross(side, direction);
+    const float radius = min(light.radius, distance * 0.5);
+    const uint rays = radius > 0.0 ? params.rays : 1u;
+    float seen = 0.0;
+    for (uint j = 0; j < rays; ++j) {
+      const float point = float(cell + j * 16u);
+      const float ring = radius * sqrt((point + 0.5) / points);
+      const float angle = (point + float(i)) * GOLDEN_ANGLE;
+      const float hit =
+          trace_light(origin, light.position + (side * cos(angle) + up * sin(angle)) * ring, light.clearance);
+      if (hit < 0.0) {
+        seen += 1.0;
+      } else {
+        const float weight = strongest(energy);
+        spread += weight * 2.0 * radius * hit / max(distance - hit, 1.0);
+        blocked += weight;
+      }
+    }
+    total += energy;
+    visible += energy * seen / float(rays);
+  }
+  store(pixel, mix(vec3(1.0), visible / max(total, vec3(1e-6)), greaterThan(total, vec3(0.0))),
+        blocked > 0.0 ? min(spread / blocked / max(pixel_size, 1e-6), 1000.0) : 0.0, lit, surface.normal);
+}

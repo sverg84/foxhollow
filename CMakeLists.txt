@@ -115,6 +115,8 @@ list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollo
 list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_ui.cpp)
 list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_controls.cpp)
 list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_splash.cpp)
+list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_rt.cpp)
+list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_settings_file.cpp)
 list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_vk_device.cpp)
 list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_vk_buffer.cpp)
 list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_vk_share.cpp)
@@ -122,9 +124,11 @@ list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollo
 list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_vk_check.cpp)
 list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_vk_accel.cpp)
 list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_vk_scene.cpp)
+list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_vk_masks.cpp)
 list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_vk_probe.cpp)
 list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_vk_timing.cpp)
 list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_vk_texture.cpp)
+list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_rt_masks.cpp)
 if (WIN32)
     list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_vk_share_d3d12.cpp)
 endif ()
@@ -151,6 +155,42 @@ set(VULKAN_HEADERS_ENABLE_MODULE OFF CACHE BOOL "" FORCE)
 set(VULKAN_HEADERS_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
 set(VULKAN_HEADERS_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(vulkan_headers)
+FetchContent_Declare(glslang
+        URL https://github.com/KhronosGroup/glslang/archive/refs/tags/vulkan-sdk-1.4.363.0.tar.gz
+        URL_HASH SHA256=cda24ec765e6d2845d106b7caa593f34127195a88524cf87821ff0088fb6edec
+        DOWNLOAD_EXTRACT_TIMESTAMP FALSE
+        EXCLUDE_FROM_ALL)
+set(BUILD_EXTERNAL OFF CACHE BOOL "" FORCE)
+set(ENABLE_OPT OFF CACHE BOOL "" FORCE)
+set(ENABLE_HLSL OFF CACHE BOOL "" FORCE)
+set(ENABLE_PCH OFF CACHE BOOL "" FORCE)
+set(GLSLANG_TESTS OFF CACHE BOOL "" FORCE)
+set(GLSLANG_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+FetchContent_MakeAvailable(glslang)
+set(FOXHOLLOW_SHADER_DIR ${CMAKE_BINARY_DIR}/generated/shaders)
+file(MAKE_DIRECTORY ${FOXHOLLOW_SHADER_DIR})
+foreach (FOXHOLLOW_SHADER shadow_rays:kShadowRays shadow_smooth:kShadowSmooth shadow_finish:kShadowFinish
+        light_rays:kLightRays light_smooth:kLightSmooth light_finish:kLightFinish light_probe:kLightProbe)
+    string(REPLACE ":" ";" FOXHOLLOW_SHADER ${FOXHOLLOW_SHADER})
+    list(GET FOXHOLLOW_SHADER 0 FOXHOLLOW_SHADER_NAME)
+    list(GET FOXHOLLOW_SHADER 1 FOXHOLLOW_SHADER_SYMBOL)
+    set(FOXHOLLOW_SHADER_FILE ${FOXHOLLOW_SHADER_NAME}.comp)
+    list(LENGTH FOXHOLLOW_SHADER FOXHOLLOW_SHADER_PARTS)
+    if (FOXHOLLOW_SHADER_PARTS GREATER 2)
+        list(GET FOXHOLLOW_SHADER 2 FOXHOLLOW_SHADER_FILE)
+    endif ()
+    add_custom_command(OUTPUT ${FOXHOLLOW_SHADER_DIR}/${FOXHOLLOW_SHADER_NAME}.h
+            COMMAND $<TARGET_FILE:glslang-standalone> --quiet --target-env vulkan1.3 --variable-name ${FOXHOLLOW_SHADER_SYMBOL}
+            -o ${FOXHOLLOW_SHADER_DIR}/${FOXHOLLOW_SHADER_NAME}.h ${CMAKE_CURRENT_SOURCE_DIR}/port/shaders/${FOXHOLLOW_SHADER_FILE}
+            DEPENDS glslang-standalone ${CMAKE_CURRENT_SOURCE_DIR}/port/shaders/${FOXHOLLOW_SHADER_FILE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/port/shaders/shadow_common.glsl
+            ${CMAKE_CURRENT_SOURCE_DIR}/port/shaders/trace_common.glsl
+            ${CMAKE_CURRENT_SOURCE_DIR}/port/shaders/filter_common.glsl
+            ${CMAKE_CURRENT_SOURCE_DIR}/port/shaders/light_common.glsl
+            ${CMAKE_CURRENT_SOURCE_DIR}/port/shaders/light_trace.glsl
+            VERBATIM)
+    list(APPEND FOXHOLLOW_SHIM_SOURCES ${FOXHOLLOW_SHADER_DIR}/${FOXHOLLOW_SHADER_NAME}.h)
+endforeach ()
 FetchContent_GetProperties(imgui)
 set(FOXHOLLOW_SPLASH_FONT ${imgui_SOURCE_DIR}/misc/fonts/Roboto-Medium.ttf)
 if (NOT EXISTS ${FOXHOLLOW_SPLASH_FONT})
@@ -185,7 +225,7 @@ endif ()
 string(REGEX REPLACE "^v" "" FOXHOLLOW_VERSION "${FOXHOLLOW_VERSION}")
 message(STATUS "Foxhollow version: ${FOXHOLLOW_VERSION}")
 target_compile_definitions(port_shims PRIVATE FOXHOLLOW_VERSION="${FOXHOLLOW_VERSION}")
-target_include_directories(port_shims PRIVATE port/src port/include extern/aurora/include game/include game)
+target_include_directories(port_shims PRIVATE port/src port/include ${FOXHOLLOW_SHADER_DIR} extern/aurora/include game/include game)
 if (FOXHOLLOW_DEBUG_SHORTCUTS)
     target_compile_definitions(port_shims PRIVATE FOXHOLLOW_DEBUG_SHORTCUTS=1)
     if (FOXHOLLOW_DEBUG_INPUT_TIMING)

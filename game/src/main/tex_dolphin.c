@@ -1,3 +1,4 @@
+#include "foxhollow_rt.h"
 #include "foxhollow_vk.h"
 #include "main/map_block.h"
 #include "main/texture.h"
@@ -273,7 +274,8 @@ Shader* mapBlockRender_setLightmapShader(struct MapBlockData* blockData, ModelRe
     return shader;
 }
 
-void mapBlockRender_drawDimmedAabbLights(MapBlockBoundsRec* bounds, MapBlockData* block, float* viewMtx)
+void mapBlockRender_drawDimmedAabbLights(MapBlockBoundsRec* bounds, MapBlockData* block, float* viewMtx,
+                                         int skipLights)
 {
     ModelLightStruct** lightPtr;
     f32 posZ;
@@ -298,6 +300,10 @@ void mapBlockRender_drawDimmedAabbLights(MapBlockBoundsRec* bounds, MapBlockData
         modelLightStruct_selectBrightestAabbLights(ax0 + fx, (f32)(bounds->minY >> 3) + fldY, az0 + fz, ax1 + fx,
                                                    (f32)(bounds->maxY >> 3) + fldY, az1 + fz,
                                                    gTexDimmedLightList, 2, &lightCount);
+    }
+    if (skipLights)
+    {
+        lightCount = 0;
     }
     Rcp_ResetTextureStageState();
     setupCausticBaseTevStages(viewMtx);
@@ -530,7 +536,7 @@ void mapBlockRender_callList(u8 passSelect, u32 visArg, MapBlockData* block, Sha
                 flags = SHADER_FLAGS(shader);
                 if (((flags & 0x80000000) == 0) && ((flags & 0x20000) == 0))
                 {
-                    if ((shader != NULL) && ((flags & 0x80000) != 0))
+                    if (((shader != NULL) && ((flags & 0x80000) != 0)) || fhRtReplacesTerrainLights(flags))
                     {
                         count = 0;
                     }

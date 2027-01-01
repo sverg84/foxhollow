@@ -100,6 +100,7 @@ enum HitQueryMask {
 typedef struct ObjModel ObjModel;
 
 int objShadowRender(GameObject* obj, int renderMode, int unused, int frameCount);
+void objShadowSetFade(f32 fade);
 int trackIntersectRebuildPending(void);
 int trackGetNearestGroundOffsetAndNormal(GameObject* obj, f32 x, f32 y, f32 z, f32* outGroundOffset, f32* outNormal,
                                          int queryMask);

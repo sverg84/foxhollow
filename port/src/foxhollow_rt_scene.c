@@ -500,6 +500,104 @@ static const MapBlockData* fhRtReadCell(int layer, int cell)
     return index < 0 || index >= gMapBlockCount ? NULL : gMapBlocks[index];
 }
 
+static void fhRtReadSurfaceLight(const ModelLightStruct* light, FhVkSurfaceLight* out)
+{
+    int axis;
+    out->position[0] = light->worldX - playerMapOffsetX;
+    out->position[1] = light->worldY;
+    out->position[2] = light->worldZ - playerMapOffsetZ;
+    for (axis = 0; axis < 3; axis++)
+        out->color[axis] = light->diffuseColor[axis] / 255.0f;
+    out->attenuation[0] = light->attenuationK0;
+    out->attenuation[1] = light->attenuationK1;
+    out->attenuation[2] = light->attenuationK2;
+    out->range = light->attenuationFar;
+    out->reach = 1.0f;
+}
+
+static void fhRtFindTracedLights(const f32* low, const f32* high, FhVkSurfaceLights* out)
+{
+    f32 scores[FH_VK_SURFACE_LIGHT_LIMIT];
+    int i;
+    for (i = 0; i < gModelLightCount && i < FH_RT_GAME_LIGHT_LIMIT; i++)
+    {
+        const ModelLightStruct* light = gModelLightList[i];
+        FhVkSurfaceLight candidate;
+        f32 distance = 0.0f;
+        f32 score;
+        u32 slot;
+        int axis;
+        if (!fhRtIsLit(light))
+            continue;
+        fhRtReadSurfaceLight(light, &candidate);
+        candidate.reach = fhRtIsTorch(light) ? fhConfigRtTorchRange() : 1.0f;
+        for (axis = 0; axis < 3; axis++)
+        {
+            const f32 position = candidate.position[axis];
+            const f32 gap = position < low[axis]    ? low[axis] - position
+                            : position > high[axis] ? position - high[axis]
+                                                    : 0.0f;
+            distance += gap * gap;
+            candidate.color[axis] *= fhConfigRtLightBrightness();
+        }
+        distance = sqrtf(distance);
+        if (distance >= candidate.range * candidate.reach)
+            continue;
+        score = 1.0f - distance / (candidate.range * candidate.reach);
+        for (slot = out->count; slot > 0 && scores[slot - 1] < score; slot--)
+        {
+            if (slot < FH_VK_SURFACE_LIGHT_LIMIT)
+            {
+                scores[slot] = scores[slot - 1];
+                out->lights[slot] = out->lights[slot - 1];
+            }
+        }
+        if (slot == FH_VK_SURFACE_LIGHT_LIMIT)
+            continue;
+        scores[slot] = score;
+        out->lights[slot] = candidate;
+        if (out->count < FH_VK_SURFACE_LIGHT_LIMIT)
+            out->count++;
+    }
+}
+
+static void fhRtLightSurface(const FhVkSurface* surface, const float* offset, FhVkSurfaceLights* out)
+{
+    ModelLightStruct* lights[FH_RT_BLOCK_LIGHT_LIMIT];
+    const u32 flags = surface->shaderFlags;
+    f32 low[3];
+    f32 high[3];
+    int count = 0;
+    int i;
+    if ((flags & FH_RT_UNLIT_FLAGS) != 0)
+        return;
+    for (i = 0; i < 3; i++)
+    {
+        low[i] = surface->low[i] + offset[i];
+        high[i] = surface->high[i] + offset[i];
+    }
+    if (sLightsPending && (flags & (FH_RT_LAYERED_FLAGS | FH_RT_SKIP_SHADER_FLAGS)) == 0)
+    {
+        out->kind = FH_VK_LIT_TRACED;
+        fhRtFindTracedLights(low, high, out);
+        return;
+    }
+    out->kind = (flags & 0x800) != 0    ? FH_VK_LIT_MODULATED
+                : (flags & 0x1000) != 0 ? FH_VK_LIT_BLENDED
+                                        : FH_VK_LIT_ADDED;
+    if ((flags & FH_RT_NO_LIGHT_FLAG) == 0)
+    {
+        sTerrainLightsActive = sLightsPending;
+        modelLightStruct_selectBrightestAabbLights(low[0] + playerMapOffsetX, low[1], low[2] + playerMapOffsetZ,
+                                                   high[0] + playerMapOffsetX, high[1], high[2] + playerMapOffsetZ,
+                                                   lights, FH_RT_BLOCK_LIGHT_LIMIT, &count);
+        sTerrainLightsActive = 0;
+    }
+    out->count = (u32)count;
+    for (i = 0; i < count; i++)
+        fhRtReadSurfaceLight(lights[i], &out->lights[i]);
+}
+
 static void fhRtAddTerrain(void)
 {
     int layer;
@@ -529,6 +627,28 @@ static void fhRtReadView(FhRtView* view)
     view->fogColor[2] = gFogColor.b / 255.0f;
     view->fogStart = gFogStartZ;
     view->fogEnd = gFogEndZ;
+}
+
+void fhRtRenderSceneShadows(void)
+{
+    FhRtView view;
+    s32 mapType;
+    int outdoors;
+    const int shadows = fhRtShadows();
+    const int lights = sLightCount != 0;
+    sLightCount = 0;
+    fhRtSetSunShadowScale(1.0f);
+    fhRtSetLightsDrawn(0);
+    if (!shadows && !lights && !fhRtAmbient() && !fhRtReflectionsDrawn() && !fhRtWaterDrawn())
+    {
+        fhVkSceneFrame();
+        return;
+    }
+    mapType = getCurMapType();
+    lightmapDrawQueuedGrass();
+    fhRtReadView(&view);
+    outdoors = mapType != MAPTYPE_SUBMAP && mapType != MAPTYPE_SUBMAP_UNUSED;
+    fhRtDrawMasks(&view, outdoors, shadows, lights);
 }
 
 void fhRtBeginTerrain(void)
@@ -586,3 +706,212 @@ void fhRtEndObjects(void)
     }
 }
 
+int fhRtReplacesTerrainLights(uint32_t shaderFlags)
+{
+    return sTerrainLightsActive && (shaderFlags & (FH_RT_LAYERED_FLAGS | FH_RT_SKIP_SHADER_FLAGS)) == 0;
+}
+
+int fhRtTerrainUsesAllLights(void)
+{
+    return sTerrainLightsActive;
+}
+
+static int fhRtIsTorch(const ModelLightStruct* light)
+{
+    const GameObject* owner = light->owner;
+    return owner != NULL && owner->anim.modelInstance != NULL && owner->anim.modelInstance->dllId == FH_RT_CMBSRC_DLL &&
+           owner->anim.romDefNo != CMBSRC_SEQ_THUSTER_SOURCE;
+}
+
+int fhRtIsLit(const ModelLightStruct* light)
+{
+    return light->enabled != 0 && light->lightKind == MODEL_LIGHT_KIND_POINT && light->transformMode == 0 &&
+           light->attenuationFar > 0.0f &&
+           (light->diffuseColor[0] | light->diffuseColor[1] | light->diffuseColor[2]) != 0;
+}
+
+static const GameObject* fhRtLightOwner(const ModelLightStruct* light)
+{
+    const GameObject* owner = light->owner;
+    int i;
+    for (i = 0; owner == NULL && i < FH_RT_EXTRA_LIGHT_LIMIT; i++)
+    {
+        if (sExtraLights[i].owner != NULL && sExtraLights[i].light == light)
+            owner = sExtraLights[i].owner;
+    }
+    return owner;
+}
+
+static f32 fhRtLightClearance(const GameObject* owner)
+{
+    f32 clearance;
+    if (owner == NULL)
+        return -FH_RT_CLEARANCE_MINIMUM;
+    clearance = fhRtObjectRadius(owner);
+    if (clearance < FH_RT_CLEARANCE_MINIMUM)
+        return FH_RT_CLEARANCE_MINIMUM;
+    return clearance > FH_RT_CLEARANCE_MAXIMUM ? FH_RT_CLEARANCE_MAXIMUM : clearance;
+}
+
+int fhRtGatherLights(void)
+{
+    static const f32 still[3] = {0.0f, 0.0f, 0.0f};
+    int i;
+    sLightCount = 0;
+    if (!sLightsPending)
+        return 0;
+    for (i = 0; i < gModelLightCount && i < FH_RT_GAME_LIGHT_LIMIT; i++)
+    {
+        const ModelLightStruct* light = gModelLightList[i];
+        FhVkLight* out = &sLights[sLightCount];
+        const GameObject* owner;
+        int axis;
+        if (!fhRtIsLit(light))
+            continue;
+        owner = fhRtLightOwner(light);
+        out->position[0] = light->worldX - playerMapOffsetX;
+        out->position[1] = light->worldY;
+        out->position[2] = light->worldZ - playerMapOffsetZ;
+        out->range = light->attenuationFar;
+        for (axis = 0; axis < 3; axis++)
+            out->color[axis] = light->diffuseColor[axis] / 255.0f;
+        out->attenuation[0] = light->attenuationK0;
+        out->attenuation[1] = light->attenuationK1;
+        out->attenuation[2] = light->attenuationK2;
+        out->reach = fhRtIsTorch(light) ? fhConfigRtTorchRange() : 1.0f;
+        out->radius = fhRtIsTorch(light) ? fhConfigRtTorchSize() : 0.0f;
+        out->clearance = fhRtLightClearance(owner);
+        sLightOwners[sLightCount] = owner;
+        if (owner != NULL)
+            fhRtMarkLamp(owner);
+        if (fhRtSweepReachesView(out->position[0], out->position[1], out->position[2], out->range * out->reach, still,
+                                 0.0f))
+            sLightCount++;
+    }
+    return (int)sLightCount;
+}
+
+int fhRtLightReachesView(float x, float y, float z, float radius)
+{
+    u32 i;
+    for (i = 0; i < sLightCount; i++)
+    {
+        const FhVkLight* light = &sLights[i];
+        const f32 range = light->range * light->reach;
+        f32 away[3];
+        f32 distance;
+        f32 growth;
+        away[0] = light->position[0] - x;
+        away[1] = light->position[1] - y;
+        away[2] = light->position[2] - z;
+        distance = sqrtf(away[0] * away[0] + away[1] * away[1] + away[2] * away[2]);
+        if (distance >= range + radius)
+            continue;
+        if (distance < 1.0f)
+            distance = 1.0f;
+        away[0] /= distance;
+        away[1] /= distance;
+        away[2] /= distance;
+        growth = range / distance;
+        if (growth > FH_RT_SHADOW_GROWTH)
+            growth = FH_RT_SHADOW_GROWTH;
+        if (fhRtSweepReachesView(x, y, z, radius * (growth > 1.0f ? growth : 1.0f), away,
+                                 range > distance ? range - distance : 0.0f))
+            return 1;
+    }
+    return 0;
+}
+
+void fhRtFindCarriedLights(const GameObject* obj, const f32* position, f32 height, u32* carried)
+{
+    u32 i;
+    for (i = 0; i < sLightCount; i++)
+    {
+        const f32 x = sLights[i].position[0] - position[0];
+        const f32 y = sLights[i].position[1] - position[1];
+        const f32 z = sLights[i].position[2] - position[2];
+        const int inside = x * x + z * z < FH_RT_CLEARANCE_MINIMUM * FH_RT_CLEARANCE_MINIMUM && y >= 0.0f && y <= height;
+        if (sLightOwners[i] == obj || (sLightOwners[i] == NULL && inside))
+            carried[i >> 5] |= 1u << (i & 31);
+    }
+}
+
+void fhRtRenderSceneLights(void)
+{
+    if (!sLightsPending)
+        return;
+    sTerrainLightsActive = 1;
+    lightmapDrawQueuedGrass();
+    sTerrainLightsActive = 0;
+    fhRtGatherLights();
+    sLightsPending = 0;
+    fhVkSceneSetLights(sLights, sLightCount, fhConfigRtLightBrightness());
+    fhRtPlaceProbes();
+}
+
+static FhRtExtraLight* fhRtFindExtraLight(const void* owner)
+{
+    int i;
+    for (i = 0; i < FH_RT_EXTRA_LIGHT_LIMIT; i++)
+    {
+        if (sExtraLights[i].owner == owner)
+            return &sExtraLights[i];
+    }
+    return NULL;
+}
+
+void fhRtReleaseExtraLight(void* owner)
+{
+    FhRtExtraLight* extra = owner == NULL ? NULL : fhRtFindExtraLight(owner);
+    if (extra != NULL)
+    {
+        ModelLightStruct_free(extra->light);
+        extra->owner = NULL;
+        extra->light = NULL;
+    }
+}
+
+void fhRtSetExtraLight(void* owner, float x, float y, float z, const float* color, float intensity, float range)
+{
+    FhRtExtraLight* extra;
+    int channel[3];
+    int i;
+
+    if (owner == NULL)
+        return;
+    if (!fhRtLights() || !fhConfigRtExtraLights())
+    {
+        fhRtReleaseExtraLight(owner);
+        return;
+    }
+    extra = fhRtFindExtraLight(owner);
+    if (extra == NULL)
+    {
+        if (gModelLightCount >= FH_RT_GAME_LIGHT_LIMIT - FH_RT_EXTRA_LIGHT_RESERVE)
+            return;
+        extra = fhRtFindExtraLight(NULL);
+        if (extra == NULL)
+            return;
+        extra->light = objCreateLight(NULL, 1);
+        if (extra->light == NULL)
+            return;
+        extra->owner = owner;
+        modelLightStruct_setLightKind(extra->light, MODEL_LIGHT_KIND_POINT);
+        modelLightStruct_setEnabled(extra->light, 1, 0.0f);
+    }
+    for (i = 0; i < 3; i++)
+    {
+        f32 value = color[i] * intensity * 255.0f;
+        channel[i] = value < 0.0f ? 0 : value > 255.0f ? 255 : (int)value;
+    }
+    modelLightStruct_setPosition(extra->light, x, y, z);
+    modelLightStruct_setDiffuseColor(extra->light, channel[0], channel[1], channel[2], 255);
+    modelLightStruct_setSpecularColor(extra->light, channel[0], channel[1], channel[2], 255);
+    modelLightStruct_setDistanceAttenuation(extra->light, range * 0.6f, range);
+}
+
+float fhRtFlicker(const void* owner)
+{
+    f32 phase = (f32)(((uintptr_t)owner >> 4) & 0xff);
+    return 0.86f + 0.09f * sinf(sFlickerTime * 3.0f + phase) + 0.05f * sinf(sFlickerTime * 7.0f + phase * 1.7f);
+}

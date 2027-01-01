@@ -1,3 +1,4 @@
+#include "foxhollow_rt.h"
 #include "main/map_block.h"
 #include "main/texture.h"
 #include "track/intersect_depth_state.h"
@@ -86,6 +87,12 @@ f32 gShadowOffsetX;
 
 f32 gShadowOffsetY = 1.0f;
 f32 gShadowAlphaScale = 1.0f;
+static f32 sObjectShadowFade = 1.0f;
+
+void objShadowSetFade(f32 fade) {
+    sObjectShadowFade = fade;
+}
+
 s8 gShadowVolumesDirty = 10;
 s16 gSunMagnitude = 100;
 int gSunDirChanged = 1;
@@ -249,7 +256,7 @@ void objDrawGroundShadow(GameObject* obj, ObjModel* model) {
         buildGroundShadowQuad(shadowVerts, obj);
     }
     if (*(u8*)((u8*)shadowVerts + 0x18) != 0xff) {
-        alpha = (u8)objShadowGetFadedAlpha(obj, 0x96);
+        alpha = (u8)(objShadowGetFadedAlpha(obj, 0x96) * sObjectShadowFade);
         kColor.a = alpha;
         if (alpha != 0) {
             viewMtx = (MtxPtr)Camera_GetViewMatrix();
@@ -482,7 +489,7 @@ void objDrawShadowCasterMesh(Vec3f* vertices, ObjModelState* modelState, GameObj
     shadowColor[0] = 0;
     shadowColor[1] = 0;
     shadowColor[2] = 0;
-    shadowColor[3] = modelState->shadowCastSlot->alpha;
+    shadowColor[3] = (u8)(modelState->shadowCastSlot->alpha * sObjectShadowFade);
     savedRootMotionScale = obj->anim.rootMotionScale;
     savedRotX = obj->anim.rotX;
     savedRotZ = obj->anim.rotZ;
@@ -821,6 +828,7 @@ void shadowSetLightDirection(f32 directionX, f32 directionY, f32 directionZ, int
         gShadowOffsetY = 80.0f;
     }
     gShadowOffsetZ = directionZ * magnitude;
+    fhRtSetSunDirection(gShadowOffsetX, gShadowOffsetY, gShadowOffsetZ, normalizedDirection.y);
     directionSimilarity = normalizedDirection.x * gPrevSunDir[0] + normalizedDirection.y * gPrevSunDir[1] +
                           normalizedDirection.z * gPrevSunDir[2];
     magnitudeSquared = normalizedDirection.x * normalizedDirection.x + normalizedDirection.y * normalizedDirection.y;

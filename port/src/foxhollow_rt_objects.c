@@ -160,6 +160,11 @@ static int fhRtCanCapture(const GameObject* obj)
     return model != NULL && model->renderAttachment == NULL && fhRtDrawsModel(obj);
 }
 
+void fhRtMarkLamp(const GameObject* obj)
+{
+    fhRtMarkModel(obj, 0, fhVkSceneMarkLamp);
+}
+
 f32 fhRtObjectRadius(const GameObject* obj)
 {
     return obj->anim.hitboxScale * obj->anim.rootMotionScale * FH_RT_BOUNDS_MARGIN;
@@ -183,6 +188,12 @@ static int fhRtReachesView(const GameObject* obj, const f32* sun, f32 length, f3
 {
     return fhRtSweepReachesView(obj->anim.worldPosX - playerMapOffsetX, obj->anim.worldPosY,
                                 obj->anim.worldPosZ - playerMapOffsetZ, fhRtObjectRadius(obj) + margin, sun, length);
+}
+
+static int fhRtReachesLight(const GameObject* obj)
+{
+    return fhRtLightReachesView(obj->anim.worldPosX - playerMapOffsetX, obj->anim.worldPosY,
+                                obj->anim.worldPosZ - playerMapOffsetZ, fhRtObjectRadius(obj));
 }
 
 static int fhRtSaveObject(GameObject* obj, int depth)

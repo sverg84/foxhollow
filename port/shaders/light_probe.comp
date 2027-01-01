@@ -1,0 +1,123 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+#include "trace_common.glsl"
+#include "light_common.glsl"
+
+#define BLOCKER_FLAGS gl_RayFlagsNoOpaqueEXT
+#define RUN_BLOCKER_QUERY(query) \
+  while (rayQueryProceedEXT(query)) { \
+    if (rayQueryGetIntersectionTypeEXT(query, false) == gl_RayQueryCandidateIntersectionTriangleEXT && \
+        blocks(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false), \
+               rayQueryGetIntersectionGeometryIndexEXT(query, false), \
+               rayQueryGetIntersectionPrimitiveIndexEXT(query, false), \
+               rayQueryGetIntersectionBarycentricsEXT(query, false))) { \
+      rayQueryConfirmIntersectionEXT(query); \
+    } \
+  }
+
+const uint FLAG_CHARACTER = 4;
+
+bool blocks(int first, int part, int triangle, vec2 weights) {
+  return (params.geometries.items[first + part].flags & FLAG_CHARACTER) == 0u &&
+         covered(first, part, triangle, weights);
+}
+
+#include "light_trace.glsl"
+
+layout(local_size_x = 1) in;
+
+struct Probe {
+  vec3 position;
+  float height;
+  uvec2 skipped;
+  uint id;
+  float share;
+};
+
+layout(buffer_reference, scalar, buffer_reference_align = 16) buffer Probes {
+  Probe items[];
+};
+
+layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer Colors {
+  uint values[];
+};
+
+const vec3 UP = vec3(0.0, 1.0, 0.0);
+const float GROUND_START = 10.0;
+const float GROUND_REACH = 70.0;
+const float TEXTURE_BRIGHTNESS = 0.5;
+const float FAINT_SHADOW = 0.15;
+const float CLEAR_SHADOW = 0.4;
+const int BODY_POINTS = 3;
+
+struct Ground {
+  float height;
+  uint lit;
+  float brightness;
+};
+
+Ground find_ground(vec3 position) {
+  rayQueryEXT query;
+  rayQueryInitializeEXT(query, scene, gl_RayFlagsNoneEXT, MASK_TERRAIN, position + UP * GROUND_START, 0.0, -UP,
+                        GROUND_REACH);
+  RUN_QUERY(query)
+  if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) {
+    return Ground(0.0, LIT_OBJECT, 1.0);
+  }
+  Geometry geometry =
+      params.geometries.items[rayQueryGetIntersectionInstanceCustomIndexEXT(query, true) +
+                              rayQueryGetIntersectionGeometryIndexEXT(query, true)];
+  float brightness = strongest(geometry.ambient);
+  if (any(notEqual(geometry.colors, uvec2(0u)))) {
+    const uint corner = geometry.indices.values[rayQueryGetIntersectionPrimitiveIndexEXT(query, true) * 3];
+    brightness *= strongest(unpackUnorm4x8(Colors(geometry.colors).values[corner]).rgb);
+  }
+  return Ground(GROUND_START - rayQueryGetIntersectionTEXT(query, true), geometry.flags >> LIT_SHIFT & 7u, brightness);
+}
+
+float shadow_depth(Ground ground, float energy, float total) {
+  if (ground.lit == LIT_ADDED) {
+    const float base = max(ground.brightness * TEXTURE_BRIGHTNESS, 1e-3);
+    const float albedo = min(ALBEDO_LIMIT, base * ALBEDO_GAIN);
+    return energy * albedo / (base + total * albedo);
+  }
+  if (ground.lit == LIT_OBJECT) {
+    const float ambient = params.lights.ambient;
+    return 1.0 - max(min(ambient + total - energy, 1.0) / max(min(ambient + total, 1.0), 1e-3), OBJECT_FLOOR);
+  }
+  const float kept = max(1.0 - energy / max(total, 1e-6), ground.lit == LIT_MODULATED ? MODULATED_FLOOR : BLENDED_FLOOR);
+  return (1.0 - kept) * smoothstep(0.0, SHADED_ENERGY, total);
+}
+
+void main() {
+  Probes probes = Probes(params.probes);
+  const uint index = gl_GlobalInvocationID.x;
+  const Probe probe = probes.items[index];
+  const Ground ground = find_ground(probe.position);
+  const vec3 floor_position = probe.position + UP * ground.height;
+  const bool added = ground.lit == LIT_ADDED;
+  const float brightness = added ? params.lights.brightness : 1.0;
+  float total = 0.0;
+  float blocked = 0.0;
+  for (uint i = 0; i < params.lights.count; ++i) {
+    const Light light = params.lights.items[i];
+    const float energy = strongest(light_energy(light, floor_position, UP, added)) * brightness;
+    if (energy < WEAKEST_LIGHT) {
+      continue;
+    }
+    float seen = 0.0;
+    for (int j = 0; j < BODY_POINTS; ++j) {
+      const vec3 origin = probe.position + UP * probe.height * (float(j) + 0.5) / float(BODY_POINTS);
+      seen += trace_light(origin, light.position, light.clearance) < 0.0 ? 1.0 : 0.0;
+    }
+    const float arriving = energy * seen / float(BODY_POINTS);
+    total += arriving;
+    if ((probe.skipped[i >> 5] >> (i & 31u) & 1u) == 0u) {
+      blocked = max(blocked, arriving);
+    }
+  }
+  const float darkness = blocked > 0.0 ? shadow_depth(ground, blocked, total) : 0.0;
+  probes.items[index].share = smoothstep(FAINT_SHADOW, CLEAR_SHADOW, darkness);
+}

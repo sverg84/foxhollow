@@ -1,0 +1,42 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+#include "shadow_common.glsl"
+#include "filter_common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+void main() {
+  const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+  const ivec2 size = imageSize(scene_depth);
+  if (any(greaterThanEqual(pixel, size))) {
+    return;
+  }
+  const vec4 own = imageLoad(traced, pixel);
+  const vec4 center = view_position(pixel, size);
+  if (center.w == 0.0 || params.filtered == 0u) {
+    imageStore(smoothed, pixel, vec4(own.xy, 0.0, 0.0));
+    return;
+  }
+  const vec3 normal = unpack_normal(own.zw);
+  const float reach = surface_bias(center.z);
+  float visible = 0.0;
+  float spread = 0.0;
+  float total = 0.0;
+  float hits = 0.0;
+  for (int y = -2; y <= 2; ++y) {
+    for (int x = -2; x <= 2; ++x) {
+      const ivec2 at = clamp(pixel + ivec2(x, y), ivec2(0), size - 1);
+      if (!same_surface(at, size, center.xyz, normal, reach)) {
+        continue;
+      }
+      const vec2 value = imageLoad(traced, at).xy;
+      const float weight = SMOOTH_WEIGHTS[x + 2] * SMOOTH_WEIGHTS[y + 2];
+      visible += value.x * weight;
+      spread += value.y * weight * (1.0 - value.x);
+      hits += weight * (1.0 - value.x);
+      total += weight;
+    }
+  }
+  imageStore(smoothed, pixel, vec4(total > 0.0 ? visible / total : own.x, hits > 0.0 ? spread / hits : 0.0, 0.0, 0.0));
+}

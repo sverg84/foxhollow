@@ -1,3 +1,4 @@
+#include "foxhollow_rt.h"
 #include "dlls/objects/516_WM_Torch.h"
 
 #include "game/objects/object.h"
@@ -38,6 +39,7 @@ int wmtorch_getObjectTypeId(void) {
 void wmtorch_free(GameObject* obj, int mode) {
     WMTorchState* state = obj->extra;
 
+    fhRtReleaseExtraLight(obj);
     if (mode == 0 && state->linkedObject != NULL) {
         Obj_FreeObject(state->linkedObject);
     }
@@ -55,7 +57,11 @@ void wmtorch_hitDetect(void) {
 }
 
 void wmtorch_update(GameObject* obj) {
+    static const f32 color[3] = {1.0f, 0.5f, 0.12f};
     WMTorchState* state = obj->extra;
+
+    fhRtSetExtraLight(obj, obj->anim.worldPosX, obj->anim.worldPosY + 8.0f, obj->anim.worldPosZ, color,
+                      fhRtFlicker(obj), 110.0f);
 
     if (state->torchType == WM_TORCH_TYPE_SPINNING) {
         obj->anim.rotX += 0x32;

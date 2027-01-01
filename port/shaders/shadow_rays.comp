@@ -1,0 +1,86 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+#include "trace_common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const uint FLAG_INDOOR = 2;
+const uint FLAG_CHARACTER = 4;
+const float FAR = 1e5;
+const float INDOOR_FLOOR_REACH = 400.0;
+const float INDOOR_SHADOW_REACH = 200.0;
+const float CHECK_TOLERANCE = 0.004;
+const float RAY_START_SHARE = 0.125;
+
+bool is_ground(vec3 origin, vec3 normal, float bias) {
+  return trace(origin, -normal, bias * 2.0 + 1.0, MASK_TERRAIN, gl_RayFlagsNoneEXT).distance >= 0.0;
+}
+
+bool is_indoors(vec3 origin, vec3 normal, float bias) {
+  Hit ground = trace(origin, -normal, bias * 2.0 + 1.0, MASK_TERRAIN, gl_RayFlagsNoneEXT);
+  if (ground.distance < 0.0) {
+    ground = trace(origin, vec3(0.0, -1.0, 0.0), INDOOR_FLOOR_REACH, MASK_TERRAIN, gl_RayFlagsNoneEXT);
+  }
+  return ground.distance >= 0.0 && (ground.flags & FLAG_INDOOR) != 0u;
+}
+
+void main() {
+  const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+  const ivec2 size = imageSize(scene_depth);
+  if (any(greaterThanEqual(pixel, size))) {
+    return;
+  }
+  const Surface surface = read_surface(pixel, size);
+  if (!surface.valid) {
+    imageStore(traced, pixel, vec4(1.0, 0.0, 0.0, 0.0));
+    return;
+  }
+  if (params.rays == 0u) {
+    const vec3 eye = to_scene(vec4(0.0, 0.0, 0.0, 1.0));
+    const vec3 ray = to_scene(vec4(surface.position, 1.0)) - eye;
+    const float seen = length(ray);
+    const float traced_distance = trace(eye, ray / seen, FAR, MASK_TERRAIN | MASK_OBJECT, gl_RayFlagsNoneEXT).distance;
+    const float match = abs(traced_distance - seen) < (seen + 20.0) * CHECK_TOLERANCE ? 1.0 : 0.0;
+    imageStore(traced, pixel, vec4(match, 0.0, 0.0, 0.0));
+    return;
+  }
+  const vec3 normal = normalize(to_scene(vec4(surface.normal, 0.0)));
+  const vec3 origin = to_scene(vec4(surface.position, 1.0)) + normal * surface.bias * RAY_START_SHARE;
+  const vec3 side = normalize(cross(params.sun, abs(params.sun.y) > 0.95 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0)));
+  const vec3 up = cross(side, params.sun);
+  const uint cell = PATTERN[(pixel.x & 3) + (pixel.y & 3) * 4];
+  const float points = float(params.rays * 16u);
+
+  float shade = 0.0;
+  float distance = 0.0;
+  float hits = 0.0;
+  int indoors = -1;
+  int ground = -1;
+  for (uint i = 0; i < params.rays; ++i) {
+    const float point = float(cell + i * 16u);
+    const float ring = params.sun_size * sqrt((point + 0.5) / points);
+    const float angle = point * GOLDEN_ANGLE;
+    const vec3 direction = normalize(params.sun + (side * cos(angle) + up * sin(angle)) * ring);
+    Hit hit = trace(origin, direction, FAR, MASK_TERRAIN | MASK_OBJECT, gl_RayFlagsNoneEXT);
+    if (hit.distance >= 0.0) {
+      if (indoors < 0) {
+        indoors = is_indoors(origin, normal, surface.bias) ? 1 : 0;
+      }
+      if (indoors == 1) {
+        hit = trace(origin, direction, INDOOR_SHADOW_REACH, MASK_OBJECT, gl_RayFlagsNoneEXT);
+      }
+    }
+    if (hit.distance >= 0.0) {
+      distance += hit.distance;
+      hits += 1.0;
+      if ((hit.flags & FLAG_CHARACTER) != 0u && ground < 0) {
+        ground = is_ground(origin, normal, surface.bias) ? 1 : 0;
+      }
+      shade += (hit.flags & FLAG_CHARACTER) != 0u && ground == 1 ? 1.0 : params.base_shade;
+    }
+  }
+  const float pixel_size = -2.0 * surface.position.z / (abs(params.projection.z) * float(size.y));
+  const float spread = hits > 0.0 ? 2.0 * params.sun_size * distance / hits / max(pixel_size, 1e-6) : 0.0;
+  imageStore(traced, pixel, vec4(1.0 - shade / float(params.rays), min(spread, 1000.0), pack_normal(surface.normal)));
+}

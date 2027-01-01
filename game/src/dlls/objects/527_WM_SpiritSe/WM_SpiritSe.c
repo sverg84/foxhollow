@@ -4,6 +4,7 @@
  * The object is oriented from its placement data and rendered while
  * its visibility game bit is set.
  */
+#include "foxhollow_rt.h"
 #include "dlls/object_descriptor.h"
 #include "main/dll/WM/dll_020F_wmspiritset.h"
 #include "main/gamebits.h"
@@ -20,10 +21,13 @@ int wmspiritset_getObjectTypeId(void) {
     return 0x0;
 }
 
-void wmspiritset_free(void) {
+void wmspiritset_free(GameObject* obj) {
+    fhRtReleaseExtraLight(obj);
 }
 
 void wmspiritset_render(GameObject* obj, int p2, int p3, int p4, int p5, s8 visible) {
+    static const f32 color[3] = {0.3f, 0.45f, 1.0f};
+
     if (visible == 0) {
         return;
     }
@@ -31,6 +35,10 @@ void wmspiritset_render(GameObject* obj, int p2, int p3, int p4, int p5, s8 visi
     WmSpiritSetState* state = obj->extra;
     if (state->visibilityGameBit == -1 || mainGetBit(state->visibilityGameBit) != 0) {
         objRenderModelAndHitVolumes(obj, p2, p3, p4, p5, 1.0f);
+        fhRtSetExtraLight(obj, obj->anim.worldPosX, obj->anim.worldPosY + 15.0f, obj->anim.worldPosZ, color, 1.0f,
+                          150.0f);
+    } else {
+        fhRtReleaseExtraLight(obj);
     }
 }
 
@@ -58,7 +66,7 @@ void wmspiritset_initialise(void) {
 OBJECT_INIT_ADAPTER(gWM_SpiritSetObjDescriptorInitAdapter, wmspiritset_init, obj, placement)
 OBJECT_UPDATE_ADAPTER(gWM_SpiritSetObjDescriptorUpdateAdapter, wmspiritset_update)
 OBJECT_HIT_DETECT_ADAPTER(gWM_SpiritSetObjDescriptorHitDetectAdapter, wmspiritset_hitDetect)
-OBJECT_FREE_ADAPTER(gWM_SpiritSetObjDescriptorFreeAdapter, wmspiritset_free)
+OBJECT_FREE_ADAPTER(gWM_SpiritSetObjDescriptorFreeAdapter, wmspiritset_free, obj)
 OBJECT_TYPE_ID_ADAPTER(gWM_SpiritSetObjDescriptorTypeIdAdapter, wmspiritset_getObjectTypeId)
 OBJECT_EXTRA_SIZE_ADAPTER(gWM_SpiritSetObjDescriptorExtraSizeAdapter, wmspiritset_getExtraSize)
 

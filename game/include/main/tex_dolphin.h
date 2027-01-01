@@ -10,7 +10,8 @@ struct MapBlockBoundsRec;
 struct Shader;
 
 u32 frustumTestAabbWithPlaneOffsets(f32 minX, f32 maxX, f32 minY, f32 maxY, f32 minZ, f32 maxZ, f32* planeOffsets);
-void mapBlockRender_drawDimmedAabbLights(struct MapBlockBoundsRec* bounds, struct MapBlockData* block, float* viewMtx);
+void mapBlockRender_drawDimmedAabbLights(struct MapBlockBoundsRec* bounds, struct MapBlockData* block, float* viewMtx,
+                                         int skipLights);
 void mapBlockRender_drawLightmapIndirectPasses(struct MapBlockData* blockData, struct Shader* shader,
                                                ModelRenderInstrsState* state, float (*viewMtx)[4]);
 struct Shader* mapBlockRender_setLightmapShader(struct MapBlockData* blockData, ModelRenderInstrsState* state);
