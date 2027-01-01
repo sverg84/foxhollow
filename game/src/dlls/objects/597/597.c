@@ -1253,7 +1253,7 @@ void SnowBike_UpdateCollisionResponse(GameObject* obj, uintptr_t stateRaw)
             (*gPartfxInterface)->spawnObject((void*)obj, 0x551, NULL, 4, -1, NULL);
             (*gPartfxInterface)->spawnObject((void*)obj, 0x552, NULL, 4, -1, NULL);
             (*gPartfxInterface)->spawnObject((void*)obj, 0x554, NULL, 4, -1, NULL);
-            burstCount = 0x32 / framesThisStep;
+            burstCount = 0x32 / (framesThisStep > 0 ? framesThisStep : 1);
             while (burstCount-- != 0)
             {
                 (*gPartfxInterface)->spawnObject((void*)obj, DRHIGHTOP_PARTFX_COLLISION_SPRAY, NULL, 2, -1, NULL);

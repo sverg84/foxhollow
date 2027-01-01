@@ -12,6 +12,7 @@ void fhUiShutdown(void);
 void fhUiFrameBegin(void);
 void fhUiDrawMod(FhMod* mod, const char* modId, FhModDrawFn draw);
 void fhUiFrameEnd(void);
+void fhUiRequestModal(void);
 
 #ifdef __cplusplus
 }

@@ -625,6 +625,8 @@ extern "C" void fhUiDrawMod(FhMod* mod, const char* modId, FhModDrawFn draw) {
   sMod = nullptr;
 }
 
+extern "C" void fhUiRequestModal(void) { sModalThisFrame = true; }
+
 extern "C" void fhUiFrameEnd(void) {
   if (sModalThisFrame != sModal) {
     sModal = sModalThisFrame;

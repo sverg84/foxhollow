@@ -11,7 +11,9 @@
 #include "foxhollow_config.h"
 #include "foxhollow_crash.h"
 #include "foxhollow_mods.h"
+#include "foxhollow_settings.h"
 #include "foxhollow_splash.h"
+#include "foxhollow_test.h"
 #include "foxhollow_vk.h"
 
 #include <stdio.h>
@@ -129,6 +131,10 @@ int main(int argc, char* argv[]) {
     return 1;
   }
 
+  if (!fhTestValidateEnvironment()) {
+    return 1;
+  }
+
   const AuroraConfig config = {
       .appName = "Foxhollow",
       .userPath = prepare_directory(fhConfigUserPath()),
@@ -139,6 +145,7 @@ int main(int argc, char* argv[]) {
       .vsync = fhConfigVsync() != 0,
       .startFullscreen = fhConfigFullscreen() != 0,
       .allowTextureDumps = texture_dumps_enabled() != 0,
+      .waitForPipelines = fhConfigWaitForShaders() != 0,
       .windowPosX = SDL_WINDOWPOS_CENTERED,
       .windowPosY = SDL_WINDOWPOS_CENTERED,
       .mem1Size = 128 * 1024 * 1024,
@@ -170,10 +177,12 @@ int main(int argc, char* argv[]) {
 
   fhSwapEffectTables();
   fhModsInit(argc, argv, info.userPath);
+  fhSettingsInit();
   fhVkInit();
 
-  if (!fhSplashRun()) {
+  if (!fhTestActive() && !fhSplashRun()) {
     fhModsShutdown();
+    fhSettingsShutdown();
     fhVkShutdown();
     aurora_dvd_close();
     aurora_shutdown();

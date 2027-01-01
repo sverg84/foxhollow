@@ -778,7 +778,7 @@ int OptionsScreen_frameStart(void)
         optionsMenu_applyGameplaySetting(selection, item);
         if (selection == 0)
         {
-            if (!fhConfigScreenStyleIsForced())
+            if (!fhConfigScreenStyleIsForced() && gOptionsMenuItems[0] != NULL)
             {
                 gOptionsSaveData->widescreenEnabled =
                     gTitleMenuItemInterface->vtable->getValue(gOptionsMenuItems[0]);

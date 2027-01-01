@@ -1,4 +1,5 @@
 #include "foxhollow_rt.h"
+#include "foxhollow_test.h"
 #include "game/objects/object.h"
 #include "main/dll/player.h"
 #include "main/frame_timing.h"
@@ -751,6 +752,7 @@ void sceneRender(int wpad0, int wpad1, int wpad2, int wpad3, int wpad4, int wpad
     if (curMapType == MAPTYPE_SUBMAP || curMapType == MAPTYPE_SUBMAP_UNUSED) {
         renderFlags &= ~1LL;
     }
+    fhTestApplyCamera();
     Camera_UpdateProjection(NULL, 0);
     updateVisibleGeometry();
     buildPlayerRelativeFrustumPlanes();

@@ -1,4 +1,9 @@
+#include "foxhollow_audit.h"
+#include "foxhollow_test.h"
 #include "main/dll/partfx_interface.h"
+#include "main/dll/CAM/dll_0001_camcontrol.h"
+#include "main/dll/tricky.h"
+#include "main/sky.h"
 #include "dolphin/os.h"
 #include "main/audio/stream.h"
 #include "track/intersect_card.h"
@@ -746,7 +751,13 @@ static void gameLoop(void) {
     if (gameState == GAME_STATE_RUNNING) {
         padUpdate();
         voxmaps_updateTimers();
-        gameUpdate();
+        if (fhAuditActive()) {
+            resetSomeGxFlags();
+            sceneRender(0, 0, 0, 0, 0, 0);
+            Camera_ApplyCurrentViewport(0);
+        } else {
+            gameUpdate();
+        }
         Camera_UpdateShakeAndFarPlane();
         doNothing_startOfFrame();
         loadDataFiles();
@@ -949,10 +960,32 @@ void init(void)
     }
     gGameBitSaveData = (*gMapEventInterface)->getLast();
     lbl_803DCA3F = 1;
-    loadUiDll(2);
-    doNothing_beforeTitleScreen();
-    doQueuedLoads();
-    setDrawCloudsAndLights(0);
+    if (fhTestActive())
+    {
+        setDrawCloudsAndLights(0);
+        loadGameOptions();
+        loadSaveSettings();
+        gSaveGameEnabled = 1;
+        setForceLoadImmediately();
+        loadMapAndParent(0x3f);
+        clearForceLoadImmediately();
+        loadSunAndMoon();
+        gameUiLoadResources();
+        camcontrol_initialiseTargetReticle();
+        if (fhTestLoadSave())
+        {
+            mapUnload(0x3d, 0x20000000);
+            (*gMapEventInterface)->gotoSavegame();
+            doQueuedLoads();
+        }
+    }
+    else
+    {
+        loadUiDll(2);
+        doNothing_beforeTitleScreen();
+        doQueuedLoads();
+        setDrawCloudsAndLights(0);
+    }
     // Local prologue quick-load toggle: comment out the two title-screen calls
     // above, then uncomment this block. It must stay after setDrawCloudsAndLights(0),
     // which is a pre-map default in the retail flow and would otherwise clear the

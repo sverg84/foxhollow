@@ -3,6 +3,7 @@
 #include "global.h"
 #include "main/fileio.h"
 #include "main/frame_timing.h"
+#include "foxhollow_test.h"
 #include "main/gameloop.h"
 #include "main/pad.h"
 
@@ -351,10 +352,18 @@ void padUpdate(void) {
     readPad = gPadStatuses[gPadStatusBufferIndex];
     fhInputTraceInit();
     fhControlsUpdate();
-    if (PADRead(readPad) == PAD_ERR_TRANSFER && gFhInputReplayFile == NULL) {
+    if (PADRead(readPad) == PAD_ERR_TRANSFER && gFhInputReplayFile == NULL && !fhTestActive()) {
         return;
     }
     fhInputTraceReplay(readPad);
+    if (fhTestActive()) {
+        memset(readPad, 0, sizeof(PADStatus) * 4);
+        readPad[1].err = PAD_ERR_NO_CONTROLLER;
+        readPad[2].err = PAD_ERR_NO_CONTROLLER;
+        readPad[3].err = PAD_ERR_NO_CONTROLLER;
+        fhTestApplyPad(&readPad[0].stickX, &readPad[0].stickY, &readPad[0].button);
+        readPad[0].triggerRight = (readPad[0].button & PAD_TRIGGER_R) != 0 ? 0xff : 0;
+    }
     PADClamp(readPad);
     fhInputTraceRecord(readPad);
     if (rumbleEnabled != 0) {

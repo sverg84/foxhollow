@@ -10,7 +10,10 @@
 #include "foxhollow_config.h"
 #include "foxhollow_mods.h"
 #include "foxhollow_quit.h"
+#include "foxhollow_settings.h"
 #include "foxhollow_splash.h"
+#include "foxhollow_test.h"
+#include "foxhollow_ui.h"
 #include "foxhollow_vk.h"
 #include "shim_log.h"
 
@@ -68,6 +71,7 @@ static void wait_for_retrace_deadline(void) {
 static void shutdown_and_exit(void) {
   fhAutosaveShutdown();
   fhModsShutdown();
+  fhSettingsShutdown();
   fhVkShutdown();
   aurora_dvd_close();
   aurora_shutdown();
@@ -96,7 +100,11 @@ void foxhollowFramePumpInit(void) {
 
 void VIWaitForRetrace(void) {
   if (sFrameOpen) {
+    fhCaptureFrame();
+    fhUiFrameBegin();
     fhModsDraw();
+    fhSettingsDraw();
+    fhUiFrameEnd();
 #if defined(FOXHOLLOW_DEBUG_SHORTCUTS)
     fhDebugOverlayDraw();
     fhGalleryDrawOverlay();
@@ -111,8 +119,10 @@ void VIWaitForRetrace(void) {
 #endif
     sFrameOpen = 0;
   }
+  fhSettingsUpdate();
   fhModsUpdate();
   fhGalleryUpdate();
+  fhTestUpdate();
   fhAutosaveUpdate();
   wait_for_retrace_deadline();
   pump_events();

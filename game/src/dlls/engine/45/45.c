@@ -1243,7 +1243,7 @@ int Effect20_spawnObject(void* sourceObj, int effectId, PartFxSpawnParams* spawn
         break;
     case 0x7d7:
         cfg.scale = 0.004f;
-        cfg.lifetimeFrames = framesThisStep * 3;
+        cfg.lifetimeFrames = (framesThisStep > 0 ? framesThisStep : 1) * 3;
         cfg.initialAlpha = 0x32;
         cfg.textureId = 0x605;
         cfg.behaviorFlags = 0x80200;

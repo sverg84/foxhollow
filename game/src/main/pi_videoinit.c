@@ -67,7 +67,9 @@
 #include "dolphin/gx/GXFifo.h"
 #include "dolphin/os/OSThread.h"
 #include "dolphin/vi/vifuncs.h"
+#include "foxhollow_audit.h"
 #include "foxhollow_config.h"
+#include "foxhollow_test.h"
 #include "main/lightmap.h"
 
 void videoSwapFrameBuffers(u32 retraceCount);
@@ -355,6 +357,13 @@ void waitNextFrame(void) {
         extern void fhDumpNearbyObjects(void);
         fhDumpNearbyObjects();
     }
+    if (fhTestSteady()) {
+        timeDelta = 1.0f;
+        gFrameStepRemainder = 0.0f;
+    }
+    if (fhAuditActive()) {
+        timeDelta = 0.0f;
+    }
     dt = timeDelta;
     if (dt > 0.1f) {
         oneOverTimeDelta = 1.0f / dt;
@@ -366,7 +375,10 @@ void waitNextFrame(void) {
     frames = step & 0xff;
     gFrameStepRemainder = (dt + gFrameStepRemainder) - (f32)frames;
     framesThisStepUnclamped = step;
-    if (frames < 1) {
+    if (fhAuditActive()) {
+        framesThisStep = 0;
+        framesThisStepUnclamped = 0;
+    } else if (frames < 1 && !fhHighFrameRateTiming()) {
         framesThisStep = 1;
     }
     lvl = OSDisableInterrupts();

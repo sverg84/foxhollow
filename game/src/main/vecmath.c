@@ -1,3 +1,4 @@
+#include "foxhollow_audit.h"
 #include "dolphin/math.h"
 #include "main/trig_float_helpers.h"
 #include "dolphin/mtx/vec.h"
@@ -379,6 +380,9 @@ int RandomTimer_UpdateRangeTrigger(void* timerp, f32 lo, f32 hi) {
 }
 
 int randomGetRange(int lo, int hi) {
+    if (fhAuditActive()) {
+        return lo;
+    }
     if (lo == hi) {
         return lo;
     }

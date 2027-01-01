@@ -1131,7 +1131,7 @@ void HighTop_update(GameObject* obj)
     runtime->baddie.heldButtons = 0;
     runtime->baddie.cameraYaw = 0;
     *(int*)state &= ~0x400000;
-    (*gPlayerInterface)->update((void*)self, state, (f32)(u32)framesThisStep, timeDelta, gHighTopStateHandlers,
+    (*gPlayerInterface)->update((void*)self, state, fhHighFrameRateTiming() ? timeDelta : (f32)(u32)framesThisStep, timeDelta, gHighTopStateHandlers,
                                 &gHighTopDefaultStateHandler);
     hightop_playMovementSfx((GameObject*)self, runtime, runtime);
     characterDoEyeAnims((GameObject*)self, &runtime->eyeAnimState);

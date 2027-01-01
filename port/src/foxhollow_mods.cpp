@@ -1074,13 +1074,11 @@ extern "C" void fhModsDraw(void) {
   if (!sUiStarted) {
     return;
   }
-  fhUiFrameBegin();
   for (const auto& native : sNativeMods) {
     if (native->initialized && native->draw != nullptr) {
       fhUiDrawMod(reinterpret_cast<FhMod*>(native.get()), native->id.c_str(), native->draw);
     }
   }
-  fhUiFrameEnd();
 }
 
 extern "C" void fhModsShutdown(void) {

@@ -158,7 +158,8 @@ static int sc_totemstrength_finishRound(GameObject* obj, ScTotemStrengthState* s
 static int sc_totemstrength_animEventCallback(GameObject* obj, int unused, ObjSeqState* animUpdate) {
     ScTotemStrengthState* state = obj->extra;
     GameObject* player = Obj_GetPlayerObject();
-    f32 trackDelta;
+    static f32 trackDelta;
+    static u32 sPendingPresses;
 
     (void)unused;
 
@@ -221,6 +222,7 @@ static int sc_totemstrength_animEventCallback(GameObject* obj, int unused, ObjSe
     animUpdate->movementState = 0;
     Sfx_KeepAliveLoopedObjectSound(obj, SFXTRIG_blockscrape_lp);
 
+    sPendingPresses |= getButtonsJustPressedIfNotBusy(0) & PAD_BUTTON_A;
     for (int frame = 0; frame < framesThisStep; frame++) {
         f32 normalizedOffset;
         f32 distanceFromCenter;
@@ -236,8 +238,11 @@ static int sc_totemstrength_animEventCallback(GameObject* obj, int unused, ObjSe
             distanceFromCenter = -distanceFromCenter;
         }
         push = (1.7f * normalizedOffset + 0.2f) * distanceFromCenter + 1.0f;
-        if ((getButtonsJustPressedIfNotBusy(0) & PAD_BUTTON_A) != 0 && isGameTimerDisabled() == 0) {
+        if ((sPendingPresses & PAD_BUTTON_A) != 0 && isGameTimerDisabled() == 0) {
             state->trackVelocity -= 2.7f;
+        }
+        if (frame + 1 == framesThisStep) {
+            sPendingPresses = 0;
         }
         if (state->trackVelocity < -40.0f) {
             state->trackVelocity = -40.0f;
