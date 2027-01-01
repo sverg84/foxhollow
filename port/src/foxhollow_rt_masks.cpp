@@ -268,6 +268,8 @@ void draw_masks(const gfx::DrawContext& context, const wgpu::RenderPassEncoder& 
 
 extern "C" int fhRtHardware(void) { return fhConfigRtHardware() != 0 && fhVkReady() != 0; }
 
+extern "C" int fhRtAmbient(void) { return fhConfigRtAmbient() != 0 && fhRtHardware() != 0; }
+
 extern "C" int fhRtLights(void) { return fhConfigRtLights() != 0 && fhRtHardware() != 0; }
 
 extern "C" void fhRtDrawMasks(const FhRtView* view, int outdoors, int shadows, int lights) {
@@ -307,6 +309,12 @@ extern "C" void fhRtDrawMasks(const FhRtView* view, int outdoors, int shadows, i
     mask.filtered = debug != DebugMatch && !reference && !raw && fhConfigRtSunSize() > 0.f;
     mask.baseShade = showShadow || fullStrength <= 0.f ? 1.f : strength / fullStrength;
     fhRtSunDirection(mask.sun.data());
+  }
+  if (drawAmbient) {
+    auto& mask = masks[static_cast<size_t>(vk::Mask::Ambient)].emplace(base);
+    mask.rays = debug == DebugAmbientReference ? ReferenceRays : AmbientRays;
+    mask.filtered = debug != DebugAmbientReference && debug != DebugAmbientRaw;
+    mask.radius = fhConfigRtAmbientRadius();
   }
   if (drawLight) {
     auto& mask = masks[static_cast<size_t>(vk::Mask::Light)].emplace(base);

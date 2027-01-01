@@ -169,7 +169,7 @@ set(GLSLANG_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(glslang)
 set(FOXHOLLOW_SHADER_DIR ${CMAKE_BINARY_DIR}/generated/shaders)
 file(MAKE_DIRECTORY ${FOXHOLLOW_SHADER_DIR})
-foreach (FOXHOLLOW_SHADER shadow_rays:kShadowRays shadow_smooth:kShadowSmooth shadow_finish:kShadowFinish
+foreach (FOXHOLLOW_SHADER ambient_rays:kAmbientRays shadow_rays:kShadowRays shadow_smooth:kShadowSmooth shadow_finish:kShadowFinish
         light_rays:kLightRays light_smooth:kLightSmooth light_finish:kLightFinish light_probe:kLightProbe)
     string(REPLACE ":" ";" FOXHOLLOW_SHADER ${FOXHOLLOW_SHADER})
     list(GET FOXHOLLOW_SHADER 0 FOXHOLLOW_SHADER_NAME)

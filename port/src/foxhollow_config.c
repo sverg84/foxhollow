@@ -35,6 +35,10 @@ static const FhSettingInfo sInfo[FH_SETTING_COUNT] = {
                                                 0.33f),
     [FH_SETTING_RT_HARDWARE] = FH_FLAG("raytracing", "hardware", "FOXHOLLOW_RT_HARDWARE", 1.0f),
     [FH_SETTING_RT_SUN_SIZE] = FH_NUMBER("raytracing", "sun_size", "FOXHOLLOW_RT_SUN_SIZE", 0.0f, 3.0f, 0.5f),
+    [FH_SETTING_RT_AMBIENT] = FH_FLAG("raytracing", "ambient_occlusion", "FOXHOLLOW_RT_AO", 0.0f),
+    [FH_SETTING_RT_AMBIENT_RADIUS] = FH_NUMBER("raytracing", "ao_radius", "FOXHOLLOW_RT_AO_RADIUS", 5.0f, 200.0f, 40.0f),
+    [FH_SETTING_RT_AMBIENT_INTENSITY] = FH_NUMBER("raytracing", "ao_intensity", "FOXHOLLOW_RT_AO_INTENSITY", 0.0f, 3.0f,
+                                                  1.0f),
     [FH_SETTING_RT_LIGHTS] = FH_FLAG("raytracing", "lights", "FOXHOLLOW_RT_LIGHTS", 0.0f),
     [FH_SETTING_RT_EXTRA_LIGHTS] = FH_FLAG("raytracing", "extra_lights", "FOXHOLLOW_RT_EXTRA_LIGHTS", 0.0f),
     [FH_SETTING_RT_LIGHT_BRIGHTNESS] = FH_NUMBER("raytracing", "light_brightness", "FOXHOLLOW_RT_LIGHT_BRIGHTNESS", 0.0f,
@@ -287,6 +291,21 @@ f32 fhConfigRtSunSize(void) {
   return sValues[FH_SETTING_RT_SUN_SIZE];
 }
 
+int fhConfigRtAmbient(void) {
+  load();
+  return (int)sValues[FH_SETTING_RT_AMBIENT];
+}
+
+f32 fhConfigRtAmbientRadius(void) {
+  load();
+  return sValues[FH_SETTING_RT_AMBIENT_RADIUS];
+}
+
+f32 fhConfigRtAmbientIntensity(void) {
+  load();
+  return sValues[FH_SETTING_RT_AMBIENT_INTENSITY];
+}
+
 int fhConfigRtLights(void) {
   load();
   return (int)sValues[FH_SETTING_RT_LIGHTS];
@@ -325,6 +344,13 @@ void fhConfigSetRtHardware(int hardware) {
 void fhConfigSetRtSunSize(f32 size) {
   load();
   sValues[FH_SETTING_RT_SUN_SIZE] = size;
+}
+
+void fhConfigSetRtAmbient(int ambient, f32 radius, f32 intensity) {
+  load();
+  sValues[FH_SETTING_RT_AMBIENT] = (f32)ambient;
+  sValues[FH_SETTING_RT_AMBIENT_RADIUS] = radius;
+  sValues[FH_SETTING_RT_AMBIENT_INTENSITY] = intensity;
 }
 
 void fhConfigSetRtTorchRange(f32 range) {

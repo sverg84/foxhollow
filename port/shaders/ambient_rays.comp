@@ -1,0 +1,49 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+#include "trace_common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const float BIAS_FADE_START = 0.1;
+const float BIAS_FADE_END = 0.4;
+
+void main() {
+  const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+  const ivec2 size = imageSize(scene_depth);
+  if (any(greaterThanEqual(pixel, size))) {
+    return;
+  }
+  const Surface surface = read_surface(pixel, size);
+  const float fade = surface.valid ? 1.0 - smoothstep(BIAS_FADE_START, BIAS_FADE_END, surface.bias / params.radius) : 0.0;
+  if (fade <= 0.0) {
+    imageStore(traced, pixel, vec4(1.0, 0.0, pack_normal(surface.normal)));
+    return;
+  }
+  const vec3 normal = normalize(to_scene(vec4(surface.normal, 0.0)));
+  const vec3 origin = to_scene(vec4(surface.position, 1.0)) + normal * surface.bias;
+  const vec3 side = normalize(cross(normal, abs(normal.y) > 0.95 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0)));
+  const vec3 up = cross(side, normal);
+  const uint cell = PATTERN[(pixel.x & 3) + (pixel.y & 3) * 4];
+  const float points = float(params.rays * 16u);
+
+  float occlusion = 0.0;
+  float distance = 0.0;
+  float hits = 0.0;
+  for (uint i = 0; i < params.rays; ++i) {
+    const float point = float(cell + i * 16u);
+    const float ring = (point + 0.5) / points;
+    const float angle = point * GOLDEN_ANGLE;
+    const vec3 direction = (side * cos(angle) + up * sin(angle)) * sqrt(ring) + normal * sqrt(1.0 - ring);
+    const Hit hit = trace(origin, direction, params.radius, MASK_TERRAIN | MASK_OBJECT, gl_RayFlagsNoneEXT);
+    if (hit.distance >= 0.0) {
+      occlusion += 1.0 - hit.distance / params.radius;
+      distance += hit.distance;
+      hits += 1.0;
+    }
+  }
+  const float pixel_size = -2.0 * surface.position.z / (abs(params.projection.z) * float(size.y));
+  const float spread = hits > 0.0 ? distance / hits / max(pixel_size, 1e-6) : 0.0;
+  imageStore(traced, pixel,
+             vec4(1.0 - occlusion * fade / float(params.rays), min(spread, 1000.0), pack_normal(surface.normal)));
+}
