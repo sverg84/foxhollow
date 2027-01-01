@@ -1,7 +1,9 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_buffer_reference_uvec2 : require
 
 #include "trace_common.glsl"
+#include "rounded.glsl"
 #include "light_common.glsl"
 
 #define BLOCKER_FLAGS gl_RayFlagsNoneEXT
@@ -49,6 +51,8 @@ void main() {
 
   uint lit = LIT_NONE;
   bool known = false;
+  int curved = -1;
+  vec3 rounded = origin;
   vec3 total = vec3(0.0);
   vec3 visible = vec3(0.0);
   float spread = 0.0;
@@ -84,8 +88,16 @@ void main() {
       const float point = float(cell + j * 16u);
       const float ring = radius * sqrt((point + 0.5) / points);
       const float angle = (point + float(i)) * GOLDEN_ANGLE;
-      const float hit =
-          trace_light(origin, light.position + (side * cos(angle) + up * sin(angle)) * ring, light.clearance);
+      const vec3 target = light.position + (side * cos(angle) + up * sin(angle)) * ring;
+      float hit = trace_light(origin, target, light.clearance);
+      if (hit >= 0.0) {
+        if (curved < 0) {
+          curved = find_rounded(origin, normal, surface.bias, rounded) ? 1 : 0;
+        }
+        if (curved == 1) {
+          hit = trace_light(rounded, target, light.clearance);
+        }
+      }
       if (hit < 0.0) {
         seen += 1.0;
       } else {

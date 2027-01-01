@@ -124,7 +124,7 @@ void fhVkSceneUse(int wanted);
 int fhVkSceneFailed(void);
 int fhVkSceneActive(void);
 int fhVkSceneForced(void);
-void fhVkSceneBegin(const float* view, const float* projection, int shading);
+void fhVkSceneBegin(const float* view, const float* projection, int shading, int normals);
 void fhVkSceneEnd(void);
 void fhVkSceneMarkCharacter(const void* positions);
 void fhVkSceneMarkHull(const void* positions);

@@ -121,6 +121,7 @@ struct State {
   bool wanted = false;
   bool capturing = false;
   bool shading = false;
+  bool normals = false;
   bool failed = false;
   uint64_t frame = 0;
   bool hidden = false;
@@ -610,6 +611,8 @@ void add_draw(const CapturedDraw& draw) {
     if (sScene.shading) {
       object.layerUvs.push_back({vertex.layerUv[0], vertex.layerUv[1]});
       object.colors.push_back(vertex.color);
+    }
+    if (sScene.normals) {
       const auto normal = std::to_array(vertex.normal);
       object.normals.push_back(draw.multipleMatrices ? rotate(turned[vertex.matrix], normal) : normal);
     }
@@ -994,7 +997,7 @@ extern "C" int fhVkSceneActive(void) { return sScene.enabled && sScene.scene != 
 
 extern "C" int fhVkSceneForced(void) { return sScene.forced; }
 
-extern "C" void fhVkSceneBegin(const float* view, const float* projection, int shading) {
+extern "C" void fhVkSceneBegin(const float* view, const float* projection, int shading, int normals) {
   if (!sScene.enabled) {
     return;
   }
@@ -1011,6 +1014,7 @@ extern "C" void fhVkSceneBegin(const float* view, const float* projection, int s
   sScene.lamps.clear();
   sScene.hulls.clear();
   sScene.shading = shading != 0;
+  sScene.normals = sScene.shading || normals != 0;
   sScene.lastFloors = std::exchange(sScene.floors, {});
   sScene.inverseView = invert(view);
   sScene.projection[0] = projection[0];
@@ -1018,7 +1022,7 @@ extern "C" void fhVkSceneBegin(const float* view, const float* projection, int s
   sScene.captureMs = 0.0;
   sScene.hiddenMs = 0.0;
   sScene.capturing = true;
-  aurora::gx::set_draw_capture(capture_draw, nullptr, true, sScene.shading);
+  aurora::gx::set_draw_capture(capture_draw, nullptr, true, sScene.shading, sScene.normals);
 }
 
 extern "C" void fhVkSceneEnd(void) {
@@ -1080,7 +1084,7 @@ extern "C" void fhVkSceneHidden(int enabled) {
   if (!sScene.capturing) {
     return;
   }
-  aurora::gx::set_draw_capture(capture_draw, nullptr, enabled == 0, sScene.shading);
+  aurora::gx::set_draw_capture(capture_draw, nullptr, enabled == 0, sScene.shading, sScene.normals);
   sScene.hidden = enabled != 0;
   if (sScene.hidden) {
     sScene.hiddenWatch = {};

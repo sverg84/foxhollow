@@ -1,7 +1,9 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_buffer_reference_uvec2 : require
 
 #include "trace_common.glsl"
+#include "rounded.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -57,6 +59,8 @@ void main() {
   float hits = 0.0;
   int indoors = -1;
   int ground = -1;
+  int curved = -1;
+  vec3 rounded = origin;
   for (uint i = 0; i < params.rays; ++i) {
     const float point = float(cell + i * 16u);
     const float ring = params.sun_size * sqrt((point + 0.5) / points);
@@ -64,11 +68,19 @@ void main() {
     const vec3 direction = normalize(params.sun + (side * cos(angle) + up * sin(angle)) * ring);
     Hit hit = trace(origin, direction, FAR, MASK_TERRAIN | MASK_OBJECT, gl_RayFlagsNoneEXT);
     if (hit.distance >= 0.0) {
+      if (curved < 0) {
+        curved = find_rounded(origin, normal, surface.bias, rounded) ? 1 : 0;
+      }
+      if (curved == 1) {
+        hit = trace(rounded, direction, FAR, MASK_TERRAIN | MASK_OBJECT, gl_RayFlagsNoneEXT);
+      }
+    }
+    if (hit.distance >= 0.0) {
       if (indoors < 0) {
         indoors = is_indoors(origin, normal, surface.bias) ? 1 : 0;
       }
       if (indoors == 1) {
-        hit = trace(origin, direction, INDOOR_SHADOW_REACH, MASK_OBJECT, gl_RayFlagsNoneEXT);
+        hit = trace(rounded, direction, INDOOR_SHADOW_REACH, MASK_OBJECT, gl_RayFlagsNoneEXT);
       }
     }
     if (hit.distance >= 0.0) {

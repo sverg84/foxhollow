@@ -123,7 +123,8 @@ struct CapturedDraw {
 
 using DrawCapture = void (*)(const CapturedDraw& draw, void* userdata);
 
-void set_draw_capture(DrawCapture capture, void* userdata, bool keepDraws = true, bool shading = false);
+void set_draw_capture(DrawCapture capture, void* userdata, bool keepDraws = true, bool shading = false,
+                      bool normals = false);
 void set_audit_view(uint8_t view);
 void store_light_texture(const void* texture);
 void store_shine_texture(const void* texture);

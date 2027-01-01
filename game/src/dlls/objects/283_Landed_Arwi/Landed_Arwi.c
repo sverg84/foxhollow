@@ -146,7 +146,7 @@ void landed_arwing_free(GameObject* obj) {
     }
 }
 
-static void landed_arwing_runTargetSequence(GameObject* obj) {
+void landed_arwing_runTargetSequence(GameObject* obj) {
     GameObject* nearest;
     LandedArwingPlacement* placement = (LandedArwingPlacement*)obj->anim.placementData;
 

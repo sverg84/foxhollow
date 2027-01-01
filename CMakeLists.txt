@@ -197,6 +197,7 @@ foreach (FOXHOLLOW_SHADER ambient_rays:kAmbientRays shadow_rays:kShadowRays shad
             ${CMAKE_CURRENT_SOURCE_DIR}/port/shaders/filter_common.glsl
             ${CMAKE_CURRENT_SOURCE_DIR}/port/shaders/light_common.glsl
             ${CMAKE_CURRENT_SOURCE_DIR}/port/shaders/light_trace.glsl
+            ${CMAKE_CURRENT_SOURCE_DIR}/port/shaders/rounded.glsl
             ${CMAKE_CURRENT_SOURCE_DIR}/port/shaders/audit_common.glsl
             VERBATIM)
     list(APPEND FOXHOLLOW_SHIM_SOURCES ${FOXHOLLOW_SHADER_DIR}/${FOXHOLLOW_SHADER_NAME}.h)

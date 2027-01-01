@@ -363,6 +363,7 @@ void padUpdate(void) {
         readPad[3].err = PAD_ERR_NO_CONTROLLER;
         fhTestApplyPad(&readPad[0].stickX, &readPad[0].stickY, &readPad[0].button);
         readPad[0].triggerRight = (readPad[0].button & PAD_TRIGGER_R) != 0 ? 0xff : 0;
+        readPad[0].triggerLeft = (readPad[0].button & PAD_TRIGGER_L) != 0 ? 0xff : 0;
     }
     PADClamp(readPad);
     fhInputTraceRecord(readPad);

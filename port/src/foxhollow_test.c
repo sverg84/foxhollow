@@ -51,7 +51,9 @@ void sfaSrand(u32 seed);
 #define FH_TEST_STEADY_RATE 60.0
 #define FH_TEST_SEED 1
 #define FH_TEST_RATE_WARMUP 0.5
-#define FH_TEST_LEG_LIMIT 8
+#define FH_TEST_LEG_LIMIT 16
+#define FH_TEST_PRESS_LIMIT 8
+#define FH_TEST_LANDED_ARWING 283
 #define FH_TEST_BIT_LIMIT 4
 #define FH_TEST_FRAME_LIMIT 600
 #define FH_TEST_STICK_LIMIT 100.0f
@@ -61,6 +63,7 @@ void sfaSrand(u32 seed);
 extern u8 gWarpRequested;
 extern s16 gArrivedWarpIndex;
 GameObject* getArwing(void);
+void landed_arwing_runTargetSequence(GameObject* obj);
 extern u8* gSkyState;
 extern ModelLightStruct* gModelLightList[FH_TEST_LIGHT_LIMIT];
 extern u8 gModelLightCount;
@@ -92,6 +95,13 @@ typedef struct FhTestLeg {
   f32 seconds;
 } FhTestLeg;
 
+typedef struct FhTestPress {
+  int buttons;
+  f32 start;
+  f32 seconds;
+  f32 every;
+} FhTestPress;
+
 typedef struct FhTestSpot {
   char name[FH_TEST_NAME_SIZE];
   int warp;
@@ -106,9 +116,10 @@ typedef struct FhTestSpot {
   f32 camera[5];
   FhTestLeg legs[FH_TEST_LEG_LIMIT];
   int legCount;
-  int buttons;
-  f32 pressStart;
-  f32 pressSeconds;
+  FhTestPress presses[FH_TEST_PRESS_LIMIT];
+  int pressCount;
+  f32 launchTime;
+  f32 frameGap;
   int bits[FH_TEST_BIT_LIMIT][2];
   int bitCount;
   int hasMap;
@@ -175,6 +186,7 @@ static FILE* sResults;
 static FILE* sDetails;
 static FILE* sTrack;
 static int sFrame;
+static int sFramePending;
 static int sShotFired;
 static FhTestRate sCappedRate;
 static float sSamples[FH_TEST_SAMPLE_LIMIT];
@@ -250,13 +262,19 @@ static int parse_walk(const char* text, FhTestSpot* spot) {
 
 static int parse_press(const char* text, FhTestSpot* spot) {
   char* end;
-  f32 times[2];
-  spot->buttons = (int)strtol(text, &end, 0);
-  if (end == text || *end != ',' || !parse_floats(end + 1, times, 2)) {
+  f32 times[3] = {0.0f, 0.0f, 0.0f};
+  FhTestPress* press;
+  if (spot->pressCount == FH_TEST_PRESS_LIMIT) {
     return 0;
   }
-  spot->pressStart = times[0];
-  spot->pressSeconds = times[1];
+  press = &spot->presses[spot->pressCount++];
+  press->buttons = (int)strtol(text, &end, 0);
+  if (end == text || *end != ',' || (!parse_floats(end + 1, times, 3) && !parse_floats(end + 1, times, 2))) {
+    return 0;
+  }
+  press->start = times[0];
+  press->seconds = times[1];
+  press->every = times[2];
   return 1;
 }
 
@@ -324,6 +342,10 @@ static int parse_spot(char** cursor) {
       ok = snprintf(spot->modes, sizeof(spot->modes), ",%s,", value) < (int)sizeof(spot->modes);
     } else if (strcmp(token, "area") == 0) {
       ok = parse_floats(value, spot->area, 4) && spot->area[0] < spot->area[2] && spot->area[1] < spot->area[3];
+    } else if (strcmp(token, "gap") == 0) {
+      ok = parse_floats(value, &spot->frameGap, 1) && spot->frameGap > 0.0f;
+    } else if (strcmp(token, "launch") == 0) {
+      ok = parse_floats(value, &spot->launchTime, 1) && spot->launchTime > 0.0f;
     } else if (strcmp(token, "shot") == 0) {
       ok = parse_floats(value, &spot->shotTime, 1) && spot->shotTime > 0.0f;
     }
@@ -871,8 +893,13 @@ void fhTestApplyPad(signed char* x, signed char* y, unsigned short* buttons) {
     return;
   }
   elapsed = (double)(SDL_GetTicksNS() - sStateStart) / SDL_NS_PER_SECOND;
-  if (elapsed >= sSpots[sSpot].pressStart && elapsed < sSpots[sSpot].pressStart + sSpots[sSpot].pressSeconds) {
-    *buttons = (unsigned short)sSpots[sSpot].buttons;
+  for (i = 0; i < sSpots[sSpot].pressCount; i++) {
+    const FhTestPress* press = &sSpots[sSpot].presses[i];
+    const double since = elapsed - press->start;
+    if (since >= 0.0 && since < press->seconds &&
+        (press->every <= 0.0f || fmod(since, press->every) < press->every * 0.5f)) {
+      *buttons |= (unsigned short)press->buttons;
+    }
   }
   for (i = 0; i < sSpots[sSpot].legCount; i++) {
     const FhTestLeg* leg = &sSpots[sSpot].legs[i];
@@ -883,6 +910,22 @@ void fhTestApplyPad(signed char* x, signed char* y, unsigned short* buttons) {
     }
     elapsed -= leg->seconds;
   }
+}
+
+static void launch_arwing(void) {
+  int start = 0;
+  int count = 0;
+  GameObject** objects = ObjList_GetObjects(&start, &count);
+  int i;
+  for (i = 0; objects != NULL && i < count; i++) {
+    GameObject* object = objects[i];
+    if (object != NULL && object->anim.modelInstance != NULL &&
+        object->anim.modelInstance->dllId == FH_TEST_LANDED_ARWING) {
+      landed_arwing_runTargetSequence(object);
+      return;
+    }
+  }
+  test_fail("there is no landed Arwing");
 }
 
 static int request_walk_frame(void) {
@@ -903,11 +946,13 @@ static int request_walk_frame(void) {
     fprintf(sTrack, "spot,mode,frame,seconds,player_x,player_y,player_z,camera_x,camera_y,camera_z,yaw,pitch,map_type,light_share,shadow_scale,camera_mode,player_alpha,player_traced\n");
   }
   fprintf(sTrack, "%s,%s,%d,%.3f,%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%d,%d,%d,%.3f,%.3f,0x%x,%d,%d\n", sSpots[sSpot].name, sModes[sMode].name,
-          sFrame, (double)(SDL_GetTicksNS() - sStateStart) / SDL_NS_PER_SECOND, player->anim.worldPosX,
-          player->anim.worldPosY, player->anim.worldPosZ, camera->x, camera->y, camera->z, camera->yaw, camera->pitch,
-          (int)getCurMapType(), fhRtLightShare(player), fhRtSunShadowScale(), (*gCameraInterface)->getMode(),
-          player->anim.alpha, fhRtIsTraced(player));
+          sFrame, (double)(SDL_GetTicksNS() - sStateStart) / SDL_NS_PER_SECOND,
+          player != NULL ? player->anim.worldPosX : 0.0f, player != NULL ? player->anim.worldPosY : 0.0f,
+          player != NULL ? player->anim.worldPosZ : 0.0f, camera->x, camera->y, camera->z, camera->yaw, camera->pitch,
+          (int)getCurMapType(), player != NULL ? fhRtLightShare(player) : -1.0f, fhRtSunShadowScale(), (*gCameraInterface)->getMode(),
+          player != NULL ? player->anim.alpha : 0, player != NULL ? fhRtIsTraced(player) : 0);
   sFrame++;
+  sFramePending = 1;
   return 1;
 }
 
@@ -918,13 +963,23 @@ static void update_walk(double elapsed) {
     sShotFired = 1;
     staffShootFireball(player, player->extra, 0.0f);
   }
+  if (sSpots[sSpot].launchTime > 0.0f && !sShotFired && elapsed >= sSpots[sSpot].launchTime) {
+    sShotFired = 1;
+    launch_arwing();
+    if (sState != FH_TEST_WALKING) {
+      return;
+    }
+  }
   const int finished = elapsed >= walk_seconds(&sSpots[sSpot]) || sFrame >= FH_TEST_FRAME_LIMIT;
-  const FhCaptureStatus status = sFrame > 0 ? fhCapturePoll() : FH_CAPTURE_DONE;
+  const FhCaptureStatus status = sFramePending ? fhCapturePoll() : FH_CAPTURE_DONE;
 
+  if (status == FH_CAPTURE_DONE) {
+    sFramePending = 0;
+  }
   if (status == FH_CAPTURE_FAILED) {
     test_fail("a frame could not be saved");
   } else if (status == FH_CAPTURE_DONE && !finished) {
-    if (!request_walk_frame()) {
+    if (elapsed >= sFrame * sSpots[sSpot].frameGap && !request_walk_frame()) {
       test_fail("a frame could not be requested");
     }
   } else if (status == FH_CAPTURE_DONE) {
@@ -989,7 +1044,8 @@ void fhTestUpdate(void) {
   if ((sState == FH_TEST_MEASURE_CAPPED || sState == FH_TEST_MEASURE_UNCAPPED) && sSampleCount < FH_TEST_SAMPLE_LIMIT) {
     sSamples[sSampleCount++] = (float)frameMs;
   }
-  if (sState > FH_TEST_WARPING && test_player() == NULL) {
+  if (sState > FH_TEST_WARPING && test_player() == NULL &&
+      (sState != FH_TEST_WALKING || sSpots[sSpot].launchTime <= 0.0f)) {
     test_fail("the player disappeared");
     return;
   }
@@ -1028,6 +1084,7 @@ void fhTestUpdate(void) {
       finish_mode();
     } else if (elapsed >= FH_TEST_MODE_WARMUP && sSpots[sSpot].legCount > 0) {
       sFrame = 0;
+      sFramePending = 0;
       sShotFired = 0;
       enter_state(FH_TEST_WALKING);
     } else if (elapsed >= FH_TEST_MODE_WARMUP) {

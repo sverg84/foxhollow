@@ -24,6 +24,7 @@ DrawCapture g_capture = nullptr;
 void* g_captureUserdata = nullptr;
 bool g_captureKeepDraws = true;
 bool g_captureShading = false;
+bool g_captureNormals = false;
 u8 g_auditView = 0;
 std::vector<CapturedVertex> g_vertices;
 std::vector<uint32_t> g_indices;
@@ -436,12 +437,13 @@ GXAttr find_layer(CapturedLayer& out) noexcept {
 }
 } // namespace
 
-void set_draw_capture(DrawCapture capture, void* userdata, bool keepDraws, bool shading) {
+void set_draw_capture(DrawCapture capture, void* userdata, bool keepDraws, bool shading, bool normals) {
   fifo::drain();
   g_capture = capture;
   g_captureUserdata = userdata;
   g_captureKeepDraws = capture == nullptr || keepDraws;
   g_captureShading = shading;
+  g_captureNormals = shading || normals;
 }
 
 void set_audit_view(uint8_t view) {
@@ -551,8 +553,10 @@ void submit(GXPrimitive prim, GXVtxFmt fmt, u16 vtxCount, u32 stride, const u8* 
   CapturedShading shading;
   Attribute color;
   Attribute normal;
-  if (g_captureShading) {
+  if (g_captureNormals) {
     normal = find_attribute(GX_VA_NRM, fmt);
+  }
+  if (g_captureShading) {
     find_shading(shading);
     if (const GXAttr layerAttr = find_layer(draw.layer); layerAttr != GX_VA_NULL) {
       layerUv = find_attribute(layerAttr, fmt);
