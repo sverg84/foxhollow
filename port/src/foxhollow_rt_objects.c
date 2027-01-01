@@ -30,6 +30,7 @@
 #define FH_RT_SHADOW_LIMIT 6000.0f
 #define FH_RT_BOUNDS_MARGIN 1.25f
 #define FH_RT_FADED_LIMIT 2
+#define FH_RT_EFFECT_MARGIN 40.0f
 
 extern f32 playerMapOffsetX;
 extern f32 playerMapOffsetZ;
@@ -190,15 +191,33 @@ static int fhRtReachesView(const GameObject* obj, const f32* sun, f32 length, f3
                                 obj->anim.worldPosZ - playerMapOffsetZ, fhRtObjectRadius(obj) + margin, sun, length);
 }
 
-static int fhRtReachesReflection(const GameObject* obj, f32 low, f32 high)
+static int fhRtSphereReachesReflection(f32 x, f32 y, f32 z, f32 radius, f32 low, f32 high)
 {
     static const f32 down[3] = {0.0f, -1.0f, 0.0f};
-    const f32 radius = fhRtObjectRadius(obj);
-    const f32 x = obj->anim.worldPosX - playerMapOffsetX;
-    const f32 y = obj->anim.worldPosY;
-    const f32 z = obj->anim.worldPosZ - playerMapOffsetZ;
     return y + radius >= low &&
            fhRtSweepReachesView(x, 2.0f * low - y, z, radius, down, 2.0f * (high - low));
+}
+
+static int fhRtReachesReflection(const GameObject* obj, f32 low, f32 high, f32 margin)
+{
+    return fhRtSphereReachesReflection(obj->anim.worldPosX - playerMapOffsetX, obj->anim.worldPosY,
+                                       obj->anim.worldPosZ - playerMapOffsetZ, fhRtObjectRadius(obj) + margin, low,
+                                       high);
+}
+
+int fhRtReflectsSphere(f32 x, f32 y, f32 z, f32 radius)
+{
+    f32 low;
+    f32 high;
+    return fhVkSceneFloors(&low, &high) && fhRtSphereReachesReflection(x, y, z, radius, low, high);
+}
+
+int fhRtReflectsObject(const GameObject* obj)
+{
+    f32 low;
+    f32 high;
+    return (fhRtReflectionsDrawn() || fhRtWaterDrawn()) && (obj->anim.flags & OBJANIM_FLAG_HIDDEN) == 0 &&
+           fhVkSceneFloors(&low, &high) && fhRtReachesReflection(obj, low, high, FH_RT_EFFECT_MARGIN);
 }
 
 static int fhRtReachesLight(const GameObject* obj)
@@ -348,7 +367,7 @@ void fhRtCaptureHiddenObjects(void)
         GameObject* obj = sHidden[i];
         if (!fhRtIsListed(obj) || !fhRtCanCapture(obj) ||
             !fhAuditAllObjects() && !fhRtIsFaded(obj) && (!(visible && fhRtReachesView(obj, sun, length, margin)) &&
-             !(reflections && fhRtReachesReflection(obj, low, high)) && !(lights != 0 && fhRtReachesLight(obj))))
+             !(reflections && fhRtReachesReflection(obj, low, high, 0.0f)) && !(lights != 0 && fhRtReachesLight(obj))))
             continue;
         if (fhRtSaveObject(obj, 0))
         {

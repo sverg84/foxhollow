@@ -95,8 +95,8 @@ void main() {
   const mat3 viewer = mat3(1.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 1.0) * camera_frame();
   const Material hit =
       trace_material(mirrored_eye, mirrored, plane + 0.01 + plane * 1e-5, FAR, true, viewer);
-  const vec3 color =
-      hit.valid ? hit.color * sun_shade(hit.position + hit.normal * 0.25, hit) : trace_sky(mirrored, viewer).rgb;
+  const vec4 sky = hit.valid ? vec4(0.0, 0.0, 0.0, 1.0) : trace_sky(mirrored, viewer);
+  const vec3 color = hit.valid ? hit.color * sun_shade(hit.position + hit.normal * 0.25, hit) : sky.rgb;
 
   audit.values[slot + 1].y = hit.valid ? 1.0 : 0.0;
   if (hit.valid != ours.hit.valid) {
@@ -114,6 +114,9 @@ void main() {
     expected = add_fog(color, amount);
     audit.values[slot + 2].y = color_error(expected, add_fog(color, exact));
   }
+  expected = blend_effects(vec4(expected, sky.a), point, mirrored, ours.skip, hit.valid ? hit.distance - plane : FAR, seen,
+                           depth_seen, on_water ? fog(depth_seen) : 0.0)
+                 .rgb;
   audit.values[slot + 2].x = color_error(stored, expected);
   audit.values[slot + 3].y = pack_color(stored);
   audit.values[slot + 3].z = pack_color(expected);

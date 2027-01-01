@@ -49,6 +49,7 @@ const float LIGHT_GAP = 3.0;
 const float WEAKEST_LIGHT = 0.002;
 const float ALBEDO_LIMIT = 0.7;
 const float ALBEDO_GAIN = 3.0;
+const uint FLAG_ALPHA_TEST = 1;
 const uint FLAG_INDOOR = 2;
 const uint FLAG_REFLECTIVE = 8;
 const uint FLAG_UNREADABLE = 32;
@@ -57,6 +58,7 @@ const uint FLAG_LAMPLIT = 128;
 const uint LAYER_WRAP_SHIFT = 12;
 const uint BLEND_ADD = 4;
 const uint BLEND_MULTIPLY = 6;
+const uint BLEND_GLOW = 8;
 const uint BLEND_OVER = 16;
 const uint BLEND_LIT = 32;
 const float CLOUD_SCALE = 0.0005;
@@ -70,6 +72,8 @@ const uint SHADE_DIRECT = 4;
 const float FAR = 1e5;
 const float INDOOR_SHADOW_REACH = 200.0;
 const float UNREADABLE_COLOR = 0.5;
+const int EFFECT_LIMIT = 16;
+const float GLOW_REACH = 100.0;
 
 struct Material {
   bool valid;
@@ -398,9 +402,82 @@ Material find_floor(vec3 eye, vec3 direction, float seen, float z) {
   return trace_material(eye, direction, max(seen - margin, 0.0), seen + margin, false, mat3(1.0));
 }
 
+vec3 blend_effect(vec3 color, vec4 effect) {
+  return effect.a < 0.0 ? min(color - effect.rgb * effect.a, vec3(1.0)) : mix(color, effect.rgb, effect.a);
+}
+
+vec4 blend_effects(vec4 color, vec3 point, vec3 direction, float near, float far, float seen, float depth, float base) {
+  float distances[EFFECT_LIMIT];
+  vec4 effects[EFFECT_LIMIT];
+  int count = 0;
+  vec3 total = color.rgb * color.a;
+  rayQueryEXT query;
+  rayQueryInitializeEXT(query, scene, gl_RayFlagsNoOpaqueEXT, MASK_EFFECT, point, near, direction,
+                        far + GLOW_REACH);
+  while (rayQueryProceedEXT(query)) {
+    if (rayQueryGetIntersectionTypeEXT(query, false) != gl_RayQueryCandidateIntersectionTriangleEXT) {
+      continue;
+    }
+    Geometry geometry =
+        params.geometries.items[rayQueryGetIntersectionInstanceCustomIndexEXT(query, false) +
+                                rayQueryGetIntersectionGeometryIndexEXT(query, false)];
+    const float distance = rayQueryGetIntersectionTEXT(query, false);
+    const bool glow = geometry.blend == BLEND_GLOW;
+    const float clearance = glow ? clamp(1.0 + (far - distance) / geometry.ambient.x, 0.0, 1.0) : 1.0;
+    if ((geometry.flags & FLAG_UNREADABLE) != 0u || clearance <= 0.0 || (!glow && distance >= far)) {
+      continue;
+    }
+    const int triangle = rayQueryGetIntersectionPrimitiveIndexEXT(query, false);
+    const vec2 weights = rayQueryGetIntersectionBarycentricsEXT(query, false);
+    const vec3 shares = vec3(1.0 - weights.x - weights.y, weights);
+    Colors colors = Colors(geometry.colors);
+    vec4 effect = vec4(0.0);
+    for (int i = 0; i < 3; ++i) {
+      effect += unpackUnorm4x8(colors.values[geometry.indices.values[triangle * 3 + i]]) * shares[i];
+    }
+    if (geometry.texture_index != NO_TEXTURE) {
+      const vec4 texel = read_texture(geometry, triangle, weights);
+      effect *= glow ? vec4(vec3(1.0), texel.a) : texel;
+    }
+    effect.a *= clearance;
+    if (effect.a <= 0.0 ||
+        ((geometry.flags & FLAG_ALPHA_TEST) != 0u &&
+         floor(effect.a * 255.0 + 0.5) <= float(geometry.alpha_reference))) {
+      continue;
+    }
+    const float amount = 1.0 - min((1.0 - fog(depth * (1.0 + distance / seen))) / max(1.0 - base, 1e-4), 1.0);
+    effect.rgb = mix(effect.rgb, unpackUnorm4x8(params.fog_color).rgb, amount);
+    effect.a = geometry.blend == BLEND_ADD || glow ? -effect.a : effect.a;
+    int place = count;
+    if (count == EFFECT_LIMIT) {
+      if (distance >= distances[EFFECT_LIMIT - 1]) {
+        total = blend_effect(total, effect);
+        continue;
+      }
+      total = blend_effect(total, effects[EFFECT_LIMIT - 1]);
+      place = EFFECT_LIMIT - 1;
+    } else {
+      ++count;
+    }
+    for (; place > 0 && distances[place - 1] > distance; --place) {
+      distances[place] = distances[place - 1];
+      effects[place] = effects[place - 1];
+    }
+    distances[place] = distance;
+    effects[place] = effect;
+  }
+  while (count > 0) {
+    total = blend_effect(total, effects[--count]);
+  }
+  const float share = max(color.a, max(total.r, max(total.g, total.b)));
+  return vec4(total / max(share, 1e-4), share);
+}
+
 struct Bounce {
   Material hit;
   vec4 color;
+  vec3 direction;
+  float skip;
 };
 
 Bounce trace_bounce(vec3 point, vec3 direction, vec3 normal, float seen) {
@@ -409,8 +486,8 @@ Bounce trace_bounce(vec3 point, vec3 direction, vec3 normal, float seen) {
   const mat3 viewer = (mat3(1.0) - 2.0 * outerProduct(normal, normal)) * camera_frame();
   const Material hit = trace_material(point, bounce, skip, FAR, true, viewer);
   if (!hit.valid) {
-    return Bounce(hit, trace_sky(bounce, viewer));
+    return Bounce(hit, trace_sky(bounce, viewer), bounce, skip);
   }
   const vec3 position = point + bounce * hit.distance + hit.normal * 0.25;
-  return Bounce(hit, vec4(hit.color * sun_shade(position, hit), 1.0));
+  return Bounce(hit, vec4(hit.color * sun_shade(position, hit), 1.0), bounce, skip);
 }

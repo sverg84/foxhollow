@@ -98,6 +98,8 @@ struct CapturedDraw {
   bool depthWrite = false;
   bool colorWrite = false;
   bool blend = false;
+  bool additive = false;
+  bool depthTest = false;
   bool alphaTest = false;
   uint8_t alphaReference = 0;
   const void* texture = nullptr;
@@ -113,6 +115,7 @@ struct CapturedDraw {
   bool showBack = true;
   bool fog = false;
   float opacity = 1.f;
+  float scale[4]{1.f, 1.f, 1.f, 1.f};
   float tint[4]{};
   float fade = 0.f;
   float fadeMatrix[2][3]{{1.f, 0.f, 0.f}, {0.f, 1.f, 0.f}};

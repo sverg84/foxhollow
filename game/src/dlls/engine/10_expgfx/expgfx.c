@@ -53,6 +53,7 @@
 #include "dolphin/os/OSCache.h"
 #include "main/audio/sfx.h"
 #include "dolphin/gx/GXGeometry.h"
+#include "foxhollow_rt.h"
 
 typedef union ExpgfxWGPipe
 {
@@ -90,6 +91,7 @@ typedef struct ExpgfxBillboardAngles
 #define EXPGFX_Y_VELOCITY_NEGATIVE_LIMIT -15.0f
 #define EXPGFX_SLOT_MOTION_STEP 3.0f
 
+#define EXPGFX_CAPTURE_MARGIN 50.0f
 #define EXPGFX_BOUNDS_INIT_MIN 3.4028235e38f
 #define EXPGFX_BOUNDS_INIT_MAX -3.4028235e38f
 #define EXPGFX_U16_TO_UNIT_SCALE (1.0f / 65535.0f)
@@ -1964,6 +1966,7 @@ u8 gExpgfxFrameParityBit;
 s16 gExpgfxSequenceCounter;
 
 f32 gExpgfxNearFadeDepth = -50.0f;
+static u8 sExpgfxCapturing;
 
 void expgfxRemove(uintptr_t slotPoolBase, int poolIndex, int slotIndex, int skipTextureFree, int flushSlot)
 {
@@ -3639,7 +3642,9 @@ void drawGlow(uintptr_t slotPoolBase, int poolIndex)
         {
             stateBitsValue = slot->stateBits.value;
             if (((stateBitsValue >> 2) & 3) == 0 && ((stateBitsValue >> 1) & 1) != 0 &&
-                slot->sequenceId != EXPGFX_INVALID_SEQUENCE_ID && (stateBitsValue & 1) == 0)
+                slot->sequenceId != EXPGFX_INVALID_SEQUENCE_ID && (stateBitsValue & 1) == 0 &&
+                !(sExpgfxCapturing && (slot->renderFlags & EXPGFX_RENDER_ALPHA_TEXTURE_SETUP) == 0 &&
+                  (slot->renderFlags & EXPGFX_RENDER_ALT_ALPHA_SETUP) != 0))
             {
                 halfLifeFrames = 0.5f * (f32)slot->lifetimeFrameLimit;
                 behaviorFlags = slot->behaviorFlags;
@@ -3914,7 +3919,7 @@ void drawGlow(uintptr_t slotPoolBase, int poolIndex)
                     }
                     viewDepth = viewMatrix[2][0] * worldX + viewMatrix[2][1] * worldY + viewMatrix[2][2] * worldZ +
                                 viewMatrix[2][3];
-                    if (viewDepth > gExpgfxNearFadeDepth)
+                    if (!sExpgfxCapturing && viewDepth > gExpgfxNearFadeDepth)
                     {
                         alpha = (int)((f32)alpha * ((-viewDepth) - 2.5f) / ((-gExpgfxNearFadeDepth) - 2.5f));
                     }
@@ -3943,11 +3948,38 @@ void drawGlow(uintptr_t slotPoolBase, int poolIndex)
         slotIndex++;
     } while (slotIndex < EXPGFX_SLOTS_PER_POOL);
 
-    if (gExpgfxRenderResetPending != 0)
+    if (gExpgfxRenderResetPending != 0 && !sExpgfxCapturing)
     {
         expgfx_updateResourceEntries(0);
         gExpgfxRenderResetPending = 0;
     }
+}
+
+static int expgfx_isReflected(const ExpgfxBounds* bounds)
+{
+    const f32 x = 0.5f * (bounds->maxX - bounds->minX);
+    const f32 y = 0.5f * (bounds->maxY - bounds->minY);
+    const f32 z = 0.5f * (bounds->maxZ - bounds->minZ);
+    return fhRtReflectsSphere(bounds->minX + x - playerMapOffsetX, bounds->minY + y,
+                              bounds->minZ + z - playerMapOffsetZ, sqrtf(x * x + y * y + z * z) + EXPGFX_CAPTURE_MARGIN);
+}
+
+void expgfx_captureEffects(void)
+{
+    const ExpgfxRuntimeDataLayout* runtime = EXPGFX_RUNTIME_DATA;
+    int i;
+    sExpgfxCapturing = 1;
+    for (i = 0; i < EXPGFX_POOL_COUNT; i++)
+    {
+        const GameObject* source = runtime->poolSourceModes[i] != EXPGFX_POOL_SOURCE_MODE_STANDALONE
+                                       ? (const GameObject*)runtime->poolSourceIds[i]
+                                       : NULL;
+        if (runtime->poolActiveCounts[i] != 0 &&
+            (source == NULL || (source->anim.flags & OBJANIM_FLAG_HIDDEN) == 0) &&
+            expgfx_isReflected(&runtime->poolBounds[i]))
+            drawGlow(runtime->slotPoolBases[i], i);
+    }
+    sExpgfxCapturing = 0;
 }
 
 static inline void renderParticlesBody(void)

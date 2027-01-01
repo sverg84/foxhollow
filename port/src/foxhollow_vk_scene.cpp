@@ -26,6 +26,7 @@ constexpr uint64_t TextureCheckFrames = 16;
 constexpr float ProjectionTolerance = 1e-3f;
 constexpr uint32_t WorldSpace = UINT32_MAX;
 constexpr uint32_t VisibleAlpha = 128;
+constexpr uint32_t AlphaMask = 0xff000000u;
 
 struct Matrix {
   float m[3][4]{};
@@ -83,6 +84,14 @@ struct Object {
   std::vector<Surface> surfaces;
 };
 
+struct Effects {
+  std::vector<std::array<float, 3>> positions;
+  std::vector<std::array<float, 2>> uvs;
+  std::vector<uint32_t> colors;
+  std::vector<Surface> surfaces;
+  std::vector<std::vector<uint32_t>> indices;
+};
+
 struct SkyMesh {
   Matrix matrix;
   bool showFront = true;
@@ -116,6 +125,7 @@ struct State {
   uint64_t frame = 0;
   bool hidden = false;
   Stopwatch hiddenWatch;
+  Stopwatch effectWatch;
   double captureMs = 0.0;
   double hiddenMs = 0.0;
   Matrix inverseView;
@@ -129,6 +139,7 @@ struct State {
   std::vector<Bounds> lastFloors;
   std::shared_ptr<Scene> scene;
   Object object;
+  Effects effects;
   std::unordered_map<const void*, Block> blocks;
   std::unordered_map<uint64_t, Tracked> tracked;
   std::unordered_map<TextureKey, TrackedTexture, TextureHash> textures;
@@ -658,6 +669,71 @@ void capture_sky(const CapturedDraw& draw, void*) {
   }
 }
 
+uint32_t scale_color(uint32_t color, const float (&scale)[4]) {
+  uint32_t out = 0;
+  for (uint32_t channel = 0; channel < 4; ++channel) {
+    const float value = static_cast<float>(color >> (channel * 8) & 255u) * scale[channel];
+    out |= static_cast<uint32_t>(std::clamp(value, 0.f, 255.f) + 0.5f) << (channel * 8);
+  }
+  return out;
+}
+
+void capture_effect(const CapturedDraw& draw, void*) {
+  if (draw.offscreen || !draw.colorWrite || !draw.depthTest || draw.indices.empty() || draw.shading == nullptr ||
+      draw.projection[3][2] == 0.f || draw.projection[3][3] != 0.f) {
+    return;
+  }
+  auto& effects = sScene.effects;
+  const auto first = static_cast<uint32_t>(effects.positions.size());
+  bool visible = false;
+  for (const auto& vertex : draw.vertices) {
+    const Matrix world = multiply(sScene.inverseView, draw.matrices[vertex.matrix]);
+    const uint32_t color = scale_color(vertex.color, draw.scale);
+    visible |= (color & AlphaMask) != 0;
+    effects.positions.push_back(transform(world, {vertex.position[0], vertex.position[1], vertex.position[2]}));
+    effects.uvs.push_back({vertex.uv[0], vertex.uv[1]});
+    effects.colors.push_back(color);
+  }
+  if (!visible) {
+    effects.positions.resize(first);
+    effects.uvs.resize(first);
+    effects.colors.resize(first);
+    return;
+  }
+  Surface surface{.texture = {draw.texture, draw.textureWidth, draw.textureHeight, draw.textureFormat},
+                  .flags = (draw.alphaTest ? SurfaceAlphaTest : 0) | wrap_flags(draw.wrapS, draw.wrapT),
+                  .alphaReference = draw.alphaReference,
+                  .blend = draw.additive ? BlendAdd : 0};
+  std::memcpy(surface.uvMatrix.data(), draw.uvMatrix, sizeof(draw.uvMatrix));
+  const uint32_t part = find_or_add(effects.surfaces, surface);
+  effects.indices.resize(effects.surfaces.size());
+  for (const uint32_t index : draw.indices) {
+    effects.indices[part].push_back(first + index);
+  }
+}
+
+void add_effects() {
+  auto effects = std::exchange(sScene.effects, {});
+  if (effects.surfaces.empty()) {
+    return;
+  }
+  auto mesh = std::make_shared<Mesh>();
+  mesh->dynamic = true;
+  mesh->positions = std::move(effects.positions);
+  mesh->uvs = std::move(effects.uvs);
+  mesh->colors = std::move(effects.colors);
+  for (const auto& indices : effects.indices) {
+    mesh->parts.push_back({static_cast<uint32_t>(mesh->indices.size()), static_cast<uint32_t>(indices.size()), false});
+    mesh->indices.insert(mesh->indices.end(), indices.begin(), indices.end());
+  }
+  mesh->hash = hash_mesh(*mesh);
+  sScene.scene->instances.push_back(
+      {.mesh = std::move(mesh),
+       .surfaces = std::move(effects.surfaces),
+       .transform = {{{1.f, 0.f, 0.f, 0.f}, {0.f, 1.f, 0.f, 0.f}, {0.f, 0.f, 1.f, 0.f}}},
+       .mask = MaskEffect});
+}
+
 void drop_hidden(SkyMesh& mesh) {
   auto& vertices = mesh.layer.vertices;
   size_t kept = 0;
@@ -997,6 +1073,49 @@ extern "C" void fhVkSceneHidden(int enabled) {
   } else {
     sScene.hiddenMs += sScene.hiddenWatch.ms();
   }
+}
+
+extern "C" int fhVkSceneBeginEffects(void) {
+  if (!sScene.enabled || !sScene.scene || !sScene.shading) {
+    return 0;
+  }
+  sScene.effectWatch = {};
+  sScene.effects = {};
+  aurora::gx::set_draw_capture(capture_effect, nullptr, false, true);
+  return 1;
+}
+
+extern "C" void fhVkSceneAddGlow(const FhVkTexture* texture, const float* position, float radius, const float* color) {
+  constexpr std::array<std::array<float, 2>, 4> Corners{{{0.f, 0.f}, {1.f, 0.f}, {1.f, 1.f}, {0.f, 1.f}}};
+  auto& effects = sScene.effects;
+  const auto first = static_cast<uint32_t>(effects.positions.size());
+  const float scale[4]{color[0], color[1], color[2], color[3]};
+  const uint32_t packed = scale_color(UINT32_MAX, scale);
+  if (radius <= 0.f || (packed & AlphaMask) == 0) {
+    return;
+  }
+  for (const auto& corner : Corners) {
+    std::array<float, 3> place{position[0], position[1], position[2]};
+    for (size_t axis = 0; axis < 3; ++axis) {
+      const float turn = axis == 1 ? -radius : radius;
+      place[axis] += turn * ((corner[0] * 2.f - 1.f) * sScene.inverseView.m[axis][0] +
+                             (corner[1] * 2.f - 1.f) * sScene.inverseView.m[axis][1]);
+    }
+    effects.positions.push_back(place);
+    effects.uvs.push_back(corner);
+    effects.colors.push_back(packed);
+  }
+  effects.surfaces.push_back({.texture = texture_key(*texture),
+                              .flags = wrap_flags(texture->wrapS, texture->wrapT),
+                              .ambient = {radius, 0.f, 0.f},
+                              .blend = BlendGlow});
+  effects.indices.push_back({first, first + 1, first + 2, first, first + 2, first + 3});
+}
+
+extern "C" void fhVkSceneEndEffects(void) {
+  aurora::gx::set_draw_capture(nullptr, nullptr);
+  add_effects();
+  sScene.captureMs += sScene.effectWatch.ms();
 }
 
 extern "C" void fhVkSceneCountHidden(void) { ++sScene.counts.hidden; }

@@ -7,7 +7,6 @@
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
-const uint FLAG_ALPHA_TEST = 1;
 const uint FLAG_CHARACTER = 4;
 const uint STATE_MISSED = 3;
 const uint STATE_MOVED = 4;

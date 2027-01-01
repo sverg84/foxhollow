@@ -12,6 +12,7 @@
 #include "main/object_render.h"
 #include "main/objfx.h"
 #include "main/objhits.h"
+#include "foxhollow_rt.h"
 
 /* Arwing-mounted variants use different light positions and effect offsets. */
 #define LIGHTSOURCE_SEQID_ARWING_A  0x705
@@ -90,7 +91,7 @@ void lightsource_update(GameObject* obj) {
         }
         break;
     }
-    if (state->lit != 0 && (obj->objectFlags & OBJECT_OBJFLAG_RENDERED)) {
+    if (state->lit != 0 && ((obj->objectFlags & OBJECT_OBJFLAG_RENDERED) || fhRtReflectsObject(obj))) {
         state->fxTimer -= timeDelta;
         if (state->fxTimer <= 0.0f) {
             spawnArg = state->fxArg;

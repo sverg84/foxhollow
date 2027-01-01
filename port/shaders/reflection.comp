@@ -28,11 +28,14 @@ vec4 reflect_scene(ivec2 pixel, ivec2 size) {
   if (!floor_hit.valid || (floor_hit.flags & FLAG_REFLECTIVE) == 0u) {
     return vec4(0.0);
   }
-  const Bounce bounce = trace_bounce(eye + direction * floor_hit.distance, direction, floor_hit.normal, seen);
+  const vec3 point = eye + direction * floor_hit.distance;
+  const Bounce bounce = trace_bounce(point, direction, floor_hit.normal, seen);
   vec4 color = bounce.color;
   if (bounce.hit.valid) {
     color.rgb = mix(color.rgb, unpackUnorm4x8(params.fog_color).rgb, reflection_fog(bounce.hit.distance, seen, -center.z));
   }
+  color = blend_effects(color, point, bounce.direction, bounce.skip, bounce.hit.valid ? bounce.hit.distance : FAR, seen,
+                        -center.z, 0.0);
   const float grazing = pow(1.0 - clamp(-dot(direction, floor_hit.normal), 0.0, 1.0), 5.0);
   const float share = mix(FLAT_SHARE, FACING_SHARE + (1.0 - FACING_SHARE) * grazing, params.fresnel);
   return vec4(color.rgb, color.a * clamp(share * params.intensity, 0.0, 1.0) * (1.0 - fog(-center.z)));

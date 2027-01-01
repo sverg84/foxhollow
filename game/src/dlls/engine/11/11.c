@@ -709,6 +709,8 @@ void dll_0B_releaseHandle(s16* p)
     *p = -1;
 }
 
+static u8 sModgfxCapturing;
+
 int dll_0B_renderEffects(void* drawContext, int unused1, int unused2, u8 sourceOnly, void* sourceObject) {
     u8 ar;
     u8 ag;
@@ -753,17 +755,23 @@ int dll_0B_renderEffects(void* drawContext, int unused1, int unused2, u8 sourceO
         if (((PartfxEffectState*)p[slot])->sequenceId == -1) {
             continue;
         }
-        if (sourceOnly) {
+        if (sModgfxCapturing && ((int)((PartfxEffectState*)p[slot])->flags & 0x2000)) {
+            const GameObject* source = ((PartfxEffectState*)p[slot])->sourceObject;
+            if (source == NULL || (source->anim.flags & OBJANIM_FLAG_HIDDEN) != 0) {
+                continue;
+            }
+        }
+        if (sourceOnly && !sModgfxCapturing) {
             if (((int)((PartfxEffectState*)p[slot])->flags & 0x2000) == 0) {
                 continue;
             }
         }
-        if (sourceOnly) {
+        if (sourceOnly && !sModgfxCapturing) {
             if (((PartfxEffectState*)p[slot])->sourceObject != sourceObject) {
                 continue;
             }
         }
-        if (!sourceOnly) {
+        if (!sourceOnly && !sModgfxCapturing) {
             if ((int)((PartfxEffectState*)p[slot])->flags & 0x2000) {
                 continue;
             }
@@ -978,6 +986,45 @@ int dll_0B_renderEffects(void* drawContext, int unused1, int unused2, u8 sourceO
             1 - ((PartfxEffectState*)p[slot])->activeVertexBufferIndex;
     }
     return 0;
+}
+
+void dll_0B_captureEffects(void)
+{
+    PartfxEffectState** effects = (PartfxEffectState**)gPartfxActiveEffects;
+    struct
+    {
+        u8 activeVertexBufferIndex;
+        u8 textureFrame;
+        u8 textureFrameStep;
+        u8 frameUpdated;
+    } saved[PARTFX_ACTIVE_EFFECT_COUNT];
+    int i;
+    for (i = 0; i < PARTFX_ACTIVE_EFFECT_COUNT; i++)
+    {
+        PartfxEffectState* effect = effects[i];
+        const GameObject* source = effect != NULL ? effect->sourceObject : NULL;
+        if (effect == NULL)
+            continue;
+        saved[i].activeVertexBufferIndex = effect->activeVertexBufferIndex;
+        saved[i].textureFrame = effect->textureFrame;
+        saved[i].textureFrameStep = effect->textureFrameStep;
+        saved[i].frameUpdated = effect->frameUpdated;
+        if (source != NULL && ((int)effect->flags & 0x2000) == 0)
+            effect->frameUpdated = (source->anim.flags & OBJANIM_FLAG_HIDDEN) == 0;
+    }
+    sModgfxCapturing = 1;
+    dll_0B_renderEffects(NULL, 0, 0, 0, NULL);
+    sModgfxCapturing = 0;
+    for (i = 0; i < PARTFX_ACTIVE_EFFECT_COUNT; i++)
+    {
+        PartfxEffectState* effect = effects[i];
+        if (effect == NULL)
+            continue;
+        effect->activeVertexBufferIndex = saved[i].activeVertexBufferIndex;
+        effect->textureFrame = saved[i].textureFrame;
+        effect->textureFrameStep = saved[i].textureFrameStep;
+        effect->frameUpdated = saved[i].frameUpdated;
+    }
 }
 
 void dll_0B_detachSource(void* param)

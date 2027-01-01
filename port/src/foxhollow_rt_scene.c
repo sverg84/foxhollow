@@ -312,7 +312,7 @@ static u32 fhRtLit(u32 flags)
     return material;
 }
 
-static FhVkTexture fhRtReadTexture(const Texture* texture)
+FhVkTexture fhRtReadTexture(const Texture* texture)
 {
     FhVkTexture out = {NULL, 0, 0, 0, 0, 0};
     if (texture != NULL)
@@ -765,6 +765,7 @@ void fhRtEndObjects(void)
         fhVkSceneAnimate(fhRtReadLayers);
         fhVkSceneLightTerrain(fhRtLightSurface);
         fhRtAddTerrain();
+        fhRtCaptureEffects();
     }
 }
 

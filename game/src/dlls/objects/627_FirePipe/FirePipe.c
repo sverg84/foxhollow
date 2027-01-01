@@ -43,6 +43,7 @@
 #include "main/gamebits.h"
 #include "main/mm.h"
 #include "main/model_light.h"
+#include "foxhollow_rt.h"
 
 f32 gFirePipeEffectScale = -0.01f;
 f32 gFirePipeEffectVelocityY = 0.3f;
@@ -259,7 +260,7 @@ void firepipe_updateState(GameObject* obj)
 
     if (flags->emitting != 0)
     {
-        if (((obj->objectFlags & OBJECT_OBJFLAG_RENDERED) != 0) || (obj->ownerObj != NULL))
+        if (((obj->objectFlags & OBJECT_OBJFLAG_RENDERED) != 0) || fhRtReflectsObject(obj) || (obj->ownerObj != NULL))
         {
             objfx_spawnPulseBurst(obj, 0.2f * ObjAnim_ReadPlacementS16(&obj->anim, &(mapData->scale)), (u8)extra->effectType, 0, 0, NULL);
         }

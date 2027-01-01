@@ -24,6 +24,7 @@ int expgfx_func09(void);
 void expgfx_renderSourcePools(uintptr_t sourceId, int sourceMode);
 void drawGlow(uintptr_t slotPoolBase, int poolIndex);
 void renderParticles(void);
+void expgfx_captureEffects(void);
 void expgfx_free2(uintptr_t sourceId);
 void expgfx_free(uintptr_t sourceId);
 void expgfx_resetAllPools(void);

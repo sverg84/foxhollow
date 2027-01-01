@@ -331,6 +331,22 @@ void find_fade(CapturedDraw& draw) noexcept {
   }
 }
 
+void find_scale(CapturedDraw& draw) noexcept {
+  const auto& factor = g_gxState.colorRegs[GX_TEVREG1];
+  for (u32 i = 0; i < g_gxState.numTevStages; ++i) {
+    const auto& color = g_gxState.tevStages[i].colorPass;
+    const auto& alpha = g_gxState.tevStages[i].alphaPass;
+    if (color.a == GX_CC_ZERO && color.d == GX_CC_ZERO && (color.b == GX_CC_C1 || color.c == GX_CC_C1)) {
+      for (size_t channel = 0; channel < 3; ++channel) {
+        draw.scale[channel] *= factor[channel];
+      }
+    }
+    if (alpha.a == GX_CA_ZERO && alpha.d == GX_CA_ZERO && (alpha.b == GX_CA_A1 || alpha.c == GX_CA_A1)) {
+      draw.scale[3] *= factor[3];
+    }
+  }
+}
+
 bool samples_vertex_uvs(const TevStage& stage) noexcept {
   if (stage.texMapId >= MaxTextures || stage.texCoordId >= MaxTexCoord) {
     return false;
@@ -544,6 +560,7 @@ void submit(GXPrimitive prim, GXVtxFmt fmt, u16 vtxCount, u32 stride, const u8* 
     draw.shading = &shading;
     if (!g_gxState.depthUpdate) {
       find_fade(draw);
+      find_scale(draw);
     }
     if (shading.vertexColors) {
       color = find_attribute(GX_VA_CLR0, fmt);
@@ -590,6 +607,8 @@ void submit(GXPrimitive prim, GXVtxFmt fmt, u16 vtxCount, u32 stride, const u8* 
   draw.depthWrite = g_gxState.depthCompare && g_gxState.depthUpdate;
   draw.colorWrite = g_gxState.colorUpdate;
   draw.blend = g_gxState.blendMode != GX_BM_NONE;
+  draw.additive = draw.blend && g_gxState.blendFacDst == GX_BL_ONE;
+  draw.depthTest = g_gxState.depthCompare;
   draw.fog = g_gxState.fog.type != GX_FOG_NONE;
   draw.showFront = g_gxState.cullMode != GX_CULL_FRONT && g_gxState.cullMode != GX_CULL_ALL;
   draw.showBack = g_gxState.cullMode != GX_CULL_BACK && g_gxState.cullMode != GX_CULL_ALL;

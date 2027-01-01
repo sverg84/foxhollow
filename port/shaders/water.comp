@@ -24,12 +24,16 @@ vec4 reflect_water(ivec2 pixel, ivec2 size) {
   }
   const vec3 ray = view_ray(pixel, size);
   const vec3 direction = normalize(to_scene(vec4(ray, 0.0)));
-  const Bounce bounce = trace_bounce(to_scene(vec4(0.0, 0.0, 0.0, 1.0)) + direction * seen, direction, normal, seen);
+  const vec3 point = to_scene(vec4(0.0, 0.0, 0.0, 1.0)) + direction * seen;
+  const Bounce bounce = trace_bounce(point, direction, normal, seen);
   vec4 color = bounce.color;
   if (bounce.hit.valid) {
     color.rgb = mix(color.rgb, unpackUnorm4x8(params.fog_color).rgb,
                     water_fog(bounce.hit.distance, seen, seen / length(ray)));
   }
+  const float depth = seen / length(ray);
+  color = blend_effects(color, point, bounce.direction, bounce.skip, bounce.hit.valid ? bounce.hit.distance : FAR, seen,
+                        depth, fog(depth));
   const float grazing = pow(1.0 - clamp(-dot(direction, normal), 0.0, 1.0), 5.0);
   const float share = mix(FLAT_SHARE, FACING_SHARE + (1.0 - FACING_SHARE) * grazing, params.fresnel);
   return vec4(color.rgb,

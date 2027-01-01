@@ -34,6 +34,8 @@ void fhRtMarkObject(const struct GameObject* obj);
 int fhRtIsTraced(const struct GameObject* obj);
 void fhRtObjectDrawn(const struct GameObject* obj, int drawn);
 void fhRtCaptureHiddenObjects(void);
+int fhRtReflectsObject(const struct GameObject* obj);
+int fhRtReflectsSphere(float x, float y, float z, float radius);
 float fhRtNativeShadowScale(const struct GameObject* obj);
 float fhRtLightShare(const struct GameObject* obj);
 int fhRtReplacesTerrainLights(uint32_t shaderFlags);
