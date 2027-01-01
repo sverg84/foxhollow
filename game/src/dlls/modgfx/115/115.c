@@ -71,7 +71,6 @@ void dll_73_spawnEffect(GameObject* sourceObj, int variant, PartFxSpawnParams* s
     f32 originOffset = 0.0f;
     entries = packet.entries;
     commands = entries;
-    commands = (GfxCmd*)((int)commands | (int)entries);
     commands[0].layer = 0;
     commands[0].flags = 0x15;
     commands[0].tex = &resourceData[offsetof(Dll73EffectResourceView, allVertexIndices)];

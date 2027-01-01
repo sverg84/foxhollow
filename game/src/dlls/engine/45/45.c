@@ -598,7 +598,7 @@ int Effect20_spawnObject(void* sourceObj, int effectId, PartFxSpawnParams* spawn
             cfg.velocityX = 0.012f * (f32)(s32)randomGetRange(0xffffff9c, 100);
             cfg.velocityY = 0.012f * (f32)(s32)randomGetRange(0xffffff9c, 100);
             cfg.velocityZ = 0.012f * (f32)(s32)randomGetRange(0xffffff9c, 100);
-            cfg.lifetimeFrames = (int)*(short*)((int)extraArgs + 6);
+            cfg.lifetimeFrames = (int)((short*)extraArgs)[3];
             cfg.textureId = *(short*)extraArgs;
             cfg.scale = 0.000046f * (f32)(s32)randomGetRange(0x1c, 0x20);
             cfg.behaviorFlags = 0x480200;
@@ -608,7 +608,7 @@ int Effect20_spawnObject(void* sourceObj, int effectId, PartFxSpawnParams* spawn
     case 0x7ba:
         if (spawnParams != NULL)
         {
-            cfg.lifetimeFrames = (int)*(short*)((int)extraArgs + 6);
+            cfg.lifetimeFrames = (int)((short*)extraArgs)[3];
             cfg.textureId = *(short*)extraArgs;
             cfg.scale = 0.0185f * extraArgs[2];
             cfg.behaviorFlags = 0x80110;

@@ -55,7 +55,6 @@ void dll_60_spawnEffect(GameObject* sourceObj, int variant, PartFxSpawnParams* s
     f32 randomAngle;
     commands = packet.entries;
     commandCursor = commands;
-    commandCursor = (GfxCmd*)((int)commandCursor | (int)commands);
     commandCursor[0].layer = 0;
     commandCursor[0].flags = 0xe;
     commandCursor[0].tex = &resourceData[offsetof(Dll60EffectResourceView, allVertexIndices)];

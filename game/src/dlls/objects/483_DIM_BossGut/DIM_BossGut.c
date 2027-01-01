@@ -139,7 +139,7 @@ void dimbossgut2_updateTracking(GameObject* obj, DimBossGut2State* state) {
         if (rel < -0x8000) {
             rel = rel + 0xffff;
         }
-        obj->anim.rotX = (s16)(*(s16*)(long)obj + rel * framesThisStep / 3);
+        obj->anim.rotX = (s16)(obj->anim.rotX + rel * framesThisStep / 3);
     }
 }
 

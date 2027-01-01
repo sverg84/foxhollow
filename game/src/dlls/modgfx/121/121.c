@@ -38,7 +38,6 @@ s16 dll_79_spawnEffect(GameObject* sourceObj, int variant, PartFxSpawnParams* sp
     handle = 0;
     commands = packet.entries;
     commandCursor = commands;
-    commandCursor = (GfxCmd*)((int)commandCursor | (int)commands);
     if (variant == 0) {
         commandCursor[0].layer = 0;
         commandCursor[0].flags = 9;
