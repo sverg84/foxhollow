@@ -126,6 +126,9 @@ list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollo
 list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_vk_scene.cpp)
 list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_vk_masks.cpp)
 list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_vk_probe.cpp)
+list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_vk_sky.cpp)
+list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_vk_audit.cpp)
+list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_audit.cpp)
 list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_vk_timing.cpp)
 list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_vk_texture.cpp)
 list(APPEND FOXHOLLOW_SHIM_SOURCES ${CMAKE_CURRENT_SOURCE_DIR}/port/src/foxhollow_rt_masks.cpp)
@@ -170,7 +173,9 @@ FetchContent_MakeAvailable(glslang)
 set(FOXHOLLOW_SHADER_DIR ${CMAKE_BINARY_DIR}/generated/shaders)
 file(MAKE_DIRECTORY ${FOXHOLLOW_SHADER_DIR})
 foreach (FOXHOLLOW_SHADER ambient_rays:kAmbientRays shadow_rays:kShadowRays shadow_smooth:kShadowSmooth shadow_finish:kShadowFinish
-        light_rays:kLightRays light_smooth:kLightSmooth light_finish:kLightFinish light_probe:kLightProbe)
+        reflection:kReflection water_surface:kWaterSurface water:kWater
+        light_rays:kLightRays light_smooth:kLightSmooth light_finish:kLightFinish light_probe:kLightProbe oracle_rays:kOracleRays
+        audit_primary:kAuditPrimary audit_mirror:kAuditMirror sky_vertex:kSkyVertex:sky.vert sky_fragment:kSkyFragment:sky.frag)
     string(REPLACE ":" ";" FOXHOLLOW_SHADER ${FOXHOLLOW_SHADER})
     list(GET FOXHOLLOW_SHADER 0 FOXHOLLOW_SHADER_NAME)
     list(GET FOXHOLLOW_SHADER 1 FOXHOLLOW_SHADER_SYMBOL)
@@ -183,11 +188,14 @@ foreach (FOXHOLLOW_SHADER ambient_rays:kAmbientRays shadow_rays:kShadowRays shad
             COMMAND $<TARGET_FILE:glslang-standalone> --quiet --target-env vulkan1.3 --variable-name ${FOXHOLLOW_SHADER_SYMBOL}
             -o ${FOXHOLLOW_SHADER_DIR}/${FOXHOLLOW_SHADER_NAME}.h ${CMAKE_CURRENT_SOURCE_DIR}/port/shaders/${FOXHOLLOW_SHADER_FILE}
             DEPENDS glslang-standalone ${CMAKE_CURRENT_SOURCE_DIR}/port/shaders/${FOXHOLLOW_SHADER_FILE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/port/shaders/sky_common.glsl
             ${CMAKE_CURRENT_SOURCE_DIR}/port/shaders/shadow_common.glsl
             ${CMAKE_CURRENT_SOURCE_DIR}/port/shaders/trace_common.glsl
+            ${CMAKE_CURRENT_SOURCE_DIR}/port/shaders/hit_shading.glsl
             ${CMAKE_CURRENT_SOURCE_DIR}/port/shaders/filter_common.glsl
             ${CMAKE_CURRENT_SOURCE_DIR}/port/shaders/light_common.glsl
             ${CMAKE_CURRENT_SOURCE_DIR}/port/shaders/light_trace.glsl
+            ${CMAKE_CURRENT_SOURCE_DIR}/port/shaders/audit_common.glsl
             VERBATIM)
     list(APPEND FOXHOLLOW_SHIM_SOURCES ${FOXHOLLOW_SHADER_DIR}/${FOXHOLLOW_SHADER_NAME}.h)
 endforeach ()

@@ -91,6 +91,52 @@ bool uses_texture_sample(const TevStage& stage) noexcept {
          a.c == GX_CA_TEXA || a.d == GX_CA_TEXA;
 }
 
+enum : u8 {
+  AuditU = 1,
+  AuditV,
+  AuditVertexColor,
+  AuditTexture,
+  AuditLayer,
+};
+
+std::string audit_color(const ShaderConfig& config, const ShaderInfo& info) {
+  const TevStage* found[2]{};
+  u32 stages[2]{};
+  u32 count = 0;
+  for (u32 i = 0; i < config.tevStageCount && count < 2; ++i) {
+    const auto& stage = config.tevStages[i];
+    if (stage.texMapId >= MaxTextures || stage.texCoordId >= MaxTexCoord ||
+        config.tcgs[stage.texCoordId].src < GX_TG_TEX0 || config.tcgs[stage.texCoordId].src > GX_TG_TEX7 ||
+        (count == 1 && stage.texMapId == found[0]->texMapId)) {
+      continue;
+    }
+    found[count] = &stage;
+    stages[count++] = i;
+  }
+  const u32 wanted = config.auditView == AuditLayer ? 1 : 0;
+  const bool sampled = count > wanted && uses_texture_sample(*found[wanted]);
+  switch (config.auditView) {
+  case AuditU:
+  case AuditV:
+    if (count == 0 || !info.sampledTexCoords.test(found[0]->texCoordId)) {
+      return "\n    prev = vec4f(0.0, 0.0, 0.0, prev.a);";
+    }
+    return fmt::format("\n    let audit_part = u32(round(fract(tex{}_uv.{}) * 65535.0));"
+                       "\n    prev = vec4f(f32(audit_part >> 8u) / 255.0, f32(audit_part & 255u) / 255.0, 1.0, prev.a);",
+                       underlying(found[0]->texCoordId), config.auditView == AuditU ? "x" : "y");
+  case AuditVertexColor:
+    return config.colorChannels[0].matSrc == GX_SRC_VTX && info.sampledColorChannels.test(0)
+               ? "\n    prev = vec4f(in.audit_color.rgb, prev.a);"
+               : "\n    prev = vec4f(1.0, 1.0, 1.0, prev.a);";
+  case AuditTexture:
+  case AuditLayer:
+    return sampled ? fmt::format("\n    prev = vec4f(sampled{}.rgb, prev.a);", stages[wanted])
+                   : "\n    prev = vec4f(0.0, 0.0, 0.0, prev.a);"s;
+  default:
+    return {};
+  }
+}
+
 std::string color_arg_reg(GXTevColorArg arg, size_t stageIdx, const ShaderConfig& config, const TevStage& stage) {
   switch (arg) {
     DEFAULT_FATAL("invalid color arg {}", underlying(arg));
@@ -960,6 +1006,12 @@ std::string build_shader_source(const ShaderConfig& config, DstAlphaMode dstAlph
     vtxOutAttrs += fmt::format("\n    @location({}) nrm: vec3f,", vtxOutIdx++);
     vtxXfrAttrsPre += "\n    out.nrm = mv_nrm;";
   }
+  if (config.auditView == AuditVertexColor) {
+    vtxOutAttrs += fmt::format("\n    @location({}) audit_color: vec4f,", vtxOutIdx++);
+    vtxXfrAttrsPre += fmt::format("\n    out.audit_color = {};", config.attrs[GX_VA_CLR0].attrType != GX_NONE
+                                                                      ? vtx_attr(config, GX_VA_CLR0)
+                                                                      : "vec4f(1.0)"s);
+  }
   const bool useNormalTarget = normalAttachment != UINT32_MAX && config.attrs[GX_VA_NRM].attrType != GX_NONE;
   if (useNormalTarget && !(UsePerPixelLighting && info.lightingEnabled)) {
     vtxOutAttrs += fmt::format("\n    @location({}) mv_nrm: vec3f,", vtxOutIdx++);
@@ -1193,6 +1245,10 @@ std::string build_shader_source(const ShaderConfig& config, DstAlphaMode dstAlph
     fragmentFnPre += fmt::format(
         "\n    var tex{0}_uv = in.tex{0}_uvw.xy / select(in.tex{0}_uvw.z, 1.0, in.tex{0}_uvw.z == 0.0);", i);
   }
+  const std::string_view sampleCall = config.auditView != 0 ? "textureSampleLevel"sv : "textureSampleBias"sv;
+  const auto sample_level = [&config](u32 texMapId) {
+    return config.auditView != 0 ? "0.0"s : fmt::format("ubuf.tex{}_size_bias.z", texMapId);
+  };
   // Multiple TEV stages may reference the same indirect stage,
   // so we sample each indirect texture only once.
   const auto ind_scale = [](const GXIndTexScale s) -> std::string_view {
@@ -1234,9 +1290,8 @@ std::string build_shader_source(const ShaderConfig& config, DstAlphaMode dstAlph
                     ind_scale(indStage.scaleS), ind_scale(indStage.scaleT), texMapId);
     fragmentFnPre += fmt::format(
         "\n    // Indirect stage {0}"
-        "\n    var t_IndTexCoord{0} = round(255.0 * textureSampleBias(tex{1}, tex{1}_samp, {2}, "
-        "ubuf.tex{1}_size_bias.z).abg);",
-        i, texMapId, scaleExpr);
+        "\n    var t_IndTexCoord{0} = round(255.0 * {3}(tex{1}, tex{1}_samp, {2}, {4}).abg);",
+        i, texMapId, scaleExpr, sampleCall, sample_level(texMapId));
   }
   if (info.usedIndStages.any()) {
     fragmentFnPre += "\n    var t_TexCoord = vec2f(0.0);";
@@ -1414,9 +1469,8 @@ std::string build_shader_source(const ShaderConfig& config, DstAlphaMode dstAlph
       uvIn = fmt::format("tex{0}_uv", underlying(stage.texCoordId));
     }
     fragmentFnPre += fmt::format(
-        "\n    var sampled{0} = round(255.0 * textureSampleBias(tex{1}, tex{1}_samp, {2}, "
-        "ubuf.tex{1}_size_bias.z)) / 255.0;",
-        i, underlying(stage.texMapId), uvIn);
+        "\n    var sampled{0} = round(255.0 * {3}(tex{1}, tex{1}_samp, {2}, {4})) / 255.0;",
+        i, underlying(stage.texMapId), uvIn, sampleCall, sample_level(underlying(stage.texMapId)));
   }
   if (info.usesPTTexMtx.any()) {
     uniBufAttrs += fmt::format("\n    postmtx: array<mat3x4f, {}>,", MaxPTTexMtx);
@@ -1470,7 +1524,9 @@ std::string build_shader_source(const ShaderConfig& config, DstAlphaMode dstAlph
           "\n    var fogZ = exp2(-8.0 * fogF * fogF);";
       break;
     }
-    fragmentFn += "\n    prev = vec4f(mix(prev.rgb, ubuf.fog.color.rgb, clamp(fogZ, 0.0, 1.0)), prev.a);";
+    if (config.auditView == 0) {
+      fragmentFn += "\n    prev = vec4f(mix(prev.rgb, ubuf.fog.color.rgb, clamp(fogZ, 0.0, 1.0)), prev.a);";
+    }
   }
   uniBufAttrs += fmt::format("\n    texcoord_scale: array<vec4f, {}>,", MaxTexCoord);
   if (info.usedIndTexMtxs.any()) {
@@ -1523,6 +1579,9 @@ std::string build_shader_source(const ShaderConfig& config, DstAlphaMode dstAlph
           "\n    let alphaCompare = u32(round(clamp(prev.a, 0.0, 1.0) * 255.0));";
       fragmentFn += fmt::format("\n    if ({}) {{ discard; }}", discard.expr);
     }
+  }
+  if (config.auditView != 0) {
+    fragmentFn += audit_color(config, info);
   }
   if constexpr (EnableNormalVisualization) {
     fragmentFn += "\n    prev = vec4f(in.nrm, prev.a);";

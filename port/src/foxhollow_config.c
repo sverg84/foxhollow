@@ -39,6 +39,18 @@ static const FhSettingInfo sInfo[FH_SETTING_COUNT] = {
     [FH_SETTING_RT_AMBIENT_RADIUS] = FH_NUMBER("raytracing", "ao_radius", "FOXHOLLOW_RT_AO_RADIUS", 5.0f, 200.0f, 40.0f),
     [FH_SETTING_RT_AMBIENT_INTENSITY] = FH_NUMBER("raytracing", "ao_intensity", "FOXHOLLOW_RT_AO_INTENSITY", 0.0f, 3.0f,
                                                   1.0f),
+    [FH_SETTING_RT_REFLECTIONS] = FH_FLAG("raytracing", "reflections", "FOXHOLLOW_RT_REFLECTIONS", 0.0f),
+    [FH_SETTING_RT_REFLECTION_INTENSITY] = FH_NUMBER("raytracing", "reflection_intensity",
+                                                     "FOXHOLLOW_RT_REFLECTION_INTENSITY", 0.0f, 3.0f, 2.0f),
+    [FH_SETTING_RT_REFLECTION_FRESNEL] = FH_NUMBER("raytracing", "reflection_fresnel",
+                                                   "FOXHOLLOW_RT_REFLECTION_FRESNEL", 0.0f, 1.0f, 0.5f),
+    [FH_SETTING_RT_WATER] = FH_FLAG("raytracing", "water", "FOXHOLLOW_RT_WATER", 0.0f),
+    [FH_SETTING_RT_WATER_INTENSITY] = FH_NUMBER("raytracing", "water_intensity", "FOXHOLLOW_RT_WATER_INTENSITY", 0.0f,
+                                                3.0f, 1.0f),
+    [FH_SETTING_RT_WATER_FRESNEL] = FH_NUMBER("raytracing", "water_fresnel", "FOXHOLLOW_RT_WATER_FRESNEL", 0.0f, 1.0f,
+                                              1.0f),
+    [FH_SETTING_RT_WATER_RIPPLES] = FH_NUMBER("raytracing", "water_ripples", "FOXHOLLOW_RT_WATER_RIPPLES", 0.0f, 3.0f,
+                                              1.0f),
     [FH_SETTING_RT_LIGHTS] = FH_FLAG("raytracing", "lights", "FOXHOLLOW_RT_LIGHTS", 0.0f),
     [FH_SETTING_RT_EXTRA_LIGHTS] = FH_FLAG("raytracing", "extra_lights", "FOXHOLLOW_RT_EXTRA_LIGHTS", 0.0f),
     [FH_SETTING_RT_LIGHT_BRIGHTNESS] = FH_NUMBER("raytracing", "light_brightness", "FOXHOLLOW_RT_LIGHT_BRIGHTNESS", 0.0f,
@@ -306,6 +318,41 @@ f32 fhConfigRtAmbientIntensity(void) {
   return sValues[FH_SETTING_RT_AMBIENT_INTENSITY];
 }
 
+int fhConfigRtReflections(void) {
+  load();
+  return (int)sValues[FH_SETTING_RT_REFLECTIONS];
+}
+
+f32 fhConfigRtReflectionIntensity(void) {
+  load();
+  return sValues[FH_SETTING_RT_REFLECTION_INTENSITY];
+}
+
+f32 fhConfigRtReflectionFresnel(void) {
+  load();
+  return sValues[FH_SETTING_RT_REFLECTION_FRESNEL];
+}
+
+int fhConfigRtWater(void) {
+  load();
+  return (int)sValues[FH_SETTING_RT_WATER];
+}
+
+f32 fhConfigRtWaterIntensity(void) {
+  load();
+  return sValues[FH_SETTING_RT_WATER_INTENSITY];
+}
+
+f32 fhConfigRtWaterFresnel(void) {
+  load();
+  return sValues[FH_SETTING_RT_WATER_FRESNEL];
+}
+
+f32 fhConfigRtWaterRipples(void) {
+  load();
+  return sValues[FH_SETTING_RT_WATER_RIPPLES];
+}
+
 int fhConfigRtLights(void) {
   load();
   return (int)sValues[FH_SETTING_RT_LIGHTS];
@@ -351,6 +398,21 @@ void fhConfigSetRtAmbient(int ambient, f32 radius, f32 intensity) {
   sValues[FH_SETTING_RT_AMBIENT] = (f32)ambient;
   sValues[FH_SETTING_RT_AMBIENT_RADIUS] = radius;
   sValues[FH_SETTING_RT_AMBIENT_INTENSITY] = intensity;
+}
+
+void fhConfigSetRtReflections(int reflections, f32 intensity, f32 fresnel) {
+  load();
+  sValues[FH_SETTING_RT_REFLECTIONS] = (f32)reflections;
+  sValues[FH_SETTING_RT_REFLECTION_INTENSITY] = intensity;
+  sValues[FH_SETTING_RT_REFLECTION_FRESNEL] = fresnel;
+}
+
+void fhConfigSetRtWater(int water, f32 intensity, f32 fresnel, f32 ripples) {
+  load();
+  sValues[FH_SETTING_RT_WATER] = (f32)water;
+  sValues[FH_SETTING_RT_WATER_INTENSITY] = intensity;
+  sValues[FH_SETTING_RT_WATER_FRESNEL] = fresnel;
+  sValues[FH_SETTING_RT_WATER_RIPPLES] = ripples;
 }
 
 void fhConfigSetRtTorchRange(f32 range) {

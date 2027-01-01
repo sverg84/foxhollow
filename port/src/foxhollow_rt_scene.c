@@ -500,6 +500,40 @@ static const MapBlockData* fhRtReadCell(int layer, int cell)
     return index < 0 || index >= gMapBlockCount ? NULL : gMapBlocks[index];
 }
 
+static int fhRtWaterInView(void)
+{
+    int cell;
+    for (cell = 0; cell < FH_RT_LAYER_COUNT * FH_RT_GRID_SIZE * FH_RT_GRID_SIZE; cell++)
+    {
+        const int place = cell % (FH_RT_GRID_SIZE * FH_RT_GRID_SIZE);
+        const MapBlockData* block = fhRtReadCell(cell / (FH_RT_GRID_SIZE * FH_RT_GRID_SIZE), place);
+        const f32 x = gMapBlockWorldSize * (f32)(place % FH_RT_GRID_SIZE);
+        const f32 z = gMapBlockWorldSize * (f32)(place / FH_RT_GRID_SIZE);
+        f32 low[3];
+        f32 high[3];
+        int i;
+        if (block == NULL)
+            continue;
+        if (!fhVkSceneHasBlock(block))
+            fhRtLoadBlock(block);
+        if (!fhVkSceneWaterBounds(block, low, high))
+            continue;
+        for (i = 0; i < FH_RT_FRUSTUM_PLANES; i++)
+        {
+            const FrustumPlane* plane = &gViewFrustumPlanes[i];
+            const f32 distance = plane->normalX * (x + (plane->normalX > 0.0f ? high[0] : low[0])) +
+                                 plane->normalY * ((f32)block->collisionYOffset +
+                                                   (plane->normalY > 0.0f ? high[1] : low[1])) +
+                                 plane->normalZ * (z + (plane->normalZ > 0.0f ? high[2] : low[2])) + plane->distance;
+            if (distance < 0.0f)
+                break;
+        }
+        if (i == FH_RT_FRUSTUM_PLANES)
+            return 1;
+    }
+    return 0;
+}
+
 static void fhRtReadSurfaceLight(const ModelLightStruct* light, FhVkSurfaceLight* out)
 {
     int axis;
@@ -651,6 +685,34 @@ void fhRtRenderSceneShadows(void)
     fhRtDrawMasks(&view, outdoors, shadows, lights);
 }
 
+void fhRtBeginSky(void)
+{
+    memset(&sSky, 0, sizeof(sSky));
+    fhVkSceneBeginSky();
+}
+
+void fhRtSetSkyTint(uint8_t red, uint8_t green, uint8_t blue, uint8_t alpha)
+{
+    sSky.tint[0] = red / 255.0f;
+    sSky.tint[1] = green / 255.0f;
+    sSky.tint[2] = blue / 255.0f;
+    sSky.tint[3] = alpha / 255.0f;
+}
+
+void fhRtSetSkyGradient(const Texture* texture)
+{
+    sSky.gradient = fhRtReadTexture(texture);
+}
+
+void fhRtEndSky(const Texture* clouds, float cloudOffsetX, float cloudOffsetZ)
+{
+    fhVkSceneEndSky(Camera_GetViewMatrix());
+    sSky.clouds = fhRtReadTexture(clouds);
+    sSky.cloudOffset[0] = FH_RT_CLOUD_SCALE * playerMapOffsetX + cloudOffsetX;
+    sSky.cloudOffset[1] = FH_RT_CLOUD_SCALE * playerMapOffsetZ + cloudOffsetZ;
+    fhVkSceneSetSky(&sSky);
+}
+
 void fhRtBeginTerrain(void)
 {
     fhAuditBeginScene();
@@ -704,6 +766,27 @@ void fhRtEndObjects(void)
         fhVkSceneLightTerrain(fhRtLightSurface);
         fhRtAddTerrain();
     }
+}
+
+int fhRtReplacesReflection(uint32_t shaderFlags)
+{
+    return fhRtReflections() && fhRtIsReflective(shaderFlags);
+}
+
+void fhRtMarkReflection(uint32_t shaderFlags)
+{
+    if (sTerrainDrawing && fhRtReplacesReflection(shaderFlags))
+        sReflectionsDrawn = 1;
+}
+
+int fhRtReflectionsDrawn(void)
+{
+    return sReflectionsDrawn;
+}
+
+int fhRtWaterDrawn(void)
+{
+    return sWaterDrawn;
 }
 
 int fhRtReplacesTerrainLights(uint32_t shaderFlags)

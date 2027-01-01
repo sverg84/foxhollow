@@ -1,0 +1,82 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+#include "hit_shading.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 8, rg32ui) uniform writeonly uimage2D water_surface;
+
+const uint WAVE_WRAP = 4;
+const float WAVES_PER_REPEAT = 4.0;
+const float WAVE_SLOPE = 0.05;
+const float SECOND_SCALE = 0.83;
+const float SECOND_SHARE = 0.5;
+const float LOWEST_RISE = 0.02;
+
+vec2 wave(vec2 uv) {
+  return read_image(params.environment.waves, WAVE_WRAP, uv).ar * 2.0 - 1.0;
+}
+
+vec2 wave_slope(vec2 uv) {
+  const mat2 turn = mat2(0.70710678, 0.70710678, -0.70710678, 0.70710678);
+  const vec2 first = wave(uv + vec2(0.0, params.environment.wave_offset.x));
+  const vec2 second = wave(turn * uv * SECOND_SCALE + params.environment.wave_offset.y);
+  return first + transpose(turn) * second * SECOND_SHARE;
+}
+
+uvec2 read_water(ivec2 pixel, ivec2 size) {
+  const vec3 eye = to_scene(vec4(0.0, 0.0, 0.0, 1.0));
+  const vec3 ray = view_ray(pixel, size);
+  const vec3 direction = normalize(to_scene(vec4(ray, 0.0)));
+  const vec4 center = view_position(pixel, size);
+  rayQueryEXT query;
+  rayQueryInitializeEXT(query, scene, gl_RayFlagsNoneEXT, MASK_WATER, eye, 0.0, direction,
+                        center.w > 0.0 ? length(center.xyz) : FAR);
+  RUN_QUERY(query)
+  if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) {
+    return uvec2(0u);
+  }
+  Geometry geometry =
+      params.geometries.items[rayQueryGetIntersectionInstanceCustomIndexEXT(query, true) +
+                              rayQueryGetIntersectionGeometryIndexEXT(query, true)];
+  const int triangle = rayQueryGetIntersectionPrimitiveIndexEXT(query, true);
+  const uvec3 corners = uvec3(geometry.indices.values[triangle * 3], geometry.indices.values[triangle * 3 + 1],
+                              geometry.indices.values[triangle * 3 + 2]);
+  const vec3 a = geometry.positions.values[corners.x];
+  const vec3 across = geometry.positions.values[corners.y] - a;
+  const vec3 along = geometry.positions.values[corners.z] - a;
+  const vec3 face = cross(across, along);
+  const vec3 flat_normal = normalize(faceforward(face, direction, face));
+  const float seen = rayQueryGetIntersectionTEXT(query, true);
+  vec3 normal = flat_normal;
+  const vec2 weights = rayQueryGetIntersectionBarycentricsEXT(query, true);
+  const vec2 start = geometry.uvs.values[corners.x];
+  const vec2 du = geometry.uvs.values[corners.y] - start;
+  const vec2 dv = geometry.uvs.values[corners.z] - start;
+  const float area = du.x * dv.y - du.y * dv.x;
+  if (params.environment.waves != NO_TEXTURE && abs(area) > 1e-12) {
+    const vec3 u = (across * dv.y - along * du.y) / area;
+    const vec3 v = (along * du.x - across * dv.x) / area;
+    const float pixel_width = 2.0 / (params.projection.z * float(size.y));
+    const float footprint = seen * pixel_width / sqrt(max(-dot(direction, flat_normal), 0.01));
+    const float waves = footprint * WAVES_PER_REPEAT / min(length(u), length(v));
+    const vec2 slope = wave_slope(start + du * weights.x + dv * weights.y) * WAVE_SLOPE *
+                       params.environment.wave_strength * (1.0 - smoothstep(0.25, 1.0, waves));
+    normal = normalize(flat_normal - normalize(u) * slope.x - normalize(v) * slope.y);
+    const vec3 bounce = reflect(direction, normal);
+    const float rise = dot(bounce, flat_normal);
+    if (rise < LOWEST_RISE) {
+      normal = normalize(normalize(bounce + flat_normal * (LOWEST_RISE - rise)) - direction);
+    }
+  }
+  return uvec2(floatBitsToUint(seen), packSnorm2x16(pack_normal(normal)));
+}
+
+void main() {
+  const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+  const ivec2 size = imageSize(scene_depth);
+  if (any(greaterThanEqual(pixel, size))) {
+    return;
+  }
+  imageStore(water_surface, pixel, uvec4(read_water(pixel, size), 0u, 0u));
+}

@@ -1,0 +1,120 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+#define AUDIT
+#include "hit_shading.glsl"
+#include "audit_common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 7, rgba8) uniform readonly image2D reflection;
+layout(set = 0, binding = 8, rg32ui) uniform readonly uimage2D water_surface;
+layout(set = 0, binding = 9, rgba8) uniform readonly image2D water;
+
+const uint VARIANT_ALL_OBJECTS = 7;
+const float LEVEL = 1e-4;
+
+float color_error(vec3 a, vec3 b) {
+  const vec3 error = abs(a - b);
+  return max(error.r, max(error.g, error.b)) * 255.0;
+}
+
+float pack_color(vec3 color) {
+  return float(packUnorm4x8(vec4(color, 0.0)) & 0xffffffu);
+}
+
+vec3 add_fog(vec3 color, float amount) {
+  return mix(color, unpackUnorm4x8(params.fog_color).rgb, amount);
+}
+
+void main() {
+  const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+  const ivec2 size = imageSize(scene_depth);
+  if (any(greaterThanEqual(pixel, size))) {
+    return;
+  }
+  const uint slot = audit_slot(pixel, size);
+  const bool on_water = audit.kind == AUDIT_WATER;
+  const vec3 stored = on_water ? imageLoad(water, pixel).rgb : imageLoad(reflection, pixel).rgb;
+  check_frozen(pixel, slot);
+  if (audit.view == VARIANT_ALL_OBJECTS) {
+    if (audit.values[slot + 1].x == float(STATE_VALID)) {
+      audit.values[slot + 3].x = round(color_error(stored, unpackUnorm4x8(uint(audit.values[slot + 3].y)).rgb));
+    }
+    return;
+  }
+  if (audit.step != 0u) {
+    return;
+  }
+  for (uint i = 1; i < audit.stride; ++i) {
+    audit.values[slot + i] = vec4(-1.0);
+  }
+  audit.values[slot + 1].x = float(STATE_EMPTY);
+  const vec3 eye = to_scene(vec4(0.0, 0.0, 0.0, 1.0));
+  const vec3 forward = -to_scene(vec4(0.0, 0.0, 1.0, 0.0));
+  const vec3 ray = view_ray(pixel, size);
+  const vec3 direction = normalize(to_scene(vec4(ray, 0.0)));
+  vec3 normal;
+  float seen;
+  float depth_seen;
+  vec3 point;
+  if (on_water) {
+    const uvec2 surface = imageLoad(water_surface, pixel).xy;
+    if (surface.x == 0u) {
+      return;
+    }
+    seen = uintBitsToFloat(surface.x);
+    normal = unpack_normal(unpackSnorm2x16(surface.y));
+    point = eye + direction * seen;
+    depth_seen = seen / length(ray);
+  } else {
+    const vec4 center = view_position(pixel, size);
+    if (center.w == 0.0) {
+      return;
+    }
+    seen = length(center.xyz);
+    const Material floor_hit = find_floor(eye, direction, seen, center.z);
+    if (!floor_hit.valid || (floor_hit.flags & FLAG_REFLECTIVE) == 0u) {
+      return;
+    }
+    normal = floor_hit.normal;
+    point = eye + direction * floor_hit.distance;
+    depth_seen = -center.z;
+  }
+  if (length(normal.xz) > LEVEL) {
+    audit.values[slot + 1].x = float(STATE_LEFT_OUT);
+    return;
+  }
+  audit.values[slot + 1].x = float(STATE_VALID);
+  const Bounce ours = trace_bounce(point, direction, normal, seen);
+
+  const vec3 mirrored_eye = vec3(eye.x, 2.0 * point.y - eye.y, eye.z);
+  const vec3 mirrored_forward = vec3(forward.x, -forward.y, forward.z);
+  const vec3 mirrored_offset = point - mirrored_eye;
+  const float plane = length(mirrored_offset);
+  const vec3 mirrored = mirrored_offset / plane;
+  const mat3 viewer = mat3(1.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 1.0) * camera_frame();
+  const Material hit =
+      trace_material(mirrored_eye, mirrored, plane + 0.01 + plane * 1e-5, FAR, true, viewer);
+  const vec3 color =
+      hit.valid ? hit.color * sun_shade(hit.position + hit.normal * 0.25, hit) : trace_sky(mirrored, viewer).rgb;
+
+  audit.values[slot + 1].y = hit.valid ? 1.0 : 0.0;
+  if (hit.valid != ours.hit.valid) {
+    audit.values[slot + 1].z = 1000.0;
+  } else if (hit.valid) {
+    audit.values[slot + 1].z = distance(hit.position, ours.hit.position) / (hit.distance * 0.001 + 0.1);
+  }
+  audit.values[slot + 1].w = color_error(ours.color.rgb, color);
+  vec3 expected = color;
+  if (hit.valid) {
+    const float path = hit.distance - plane;
+    const float amount = on_water ? water_fog(path, seen, depth_seen) : reflection_fog(path, seen, depth_seen);
+    const float along = dot(mirrored, mirrored_forward) * hit.distance;
+    const float exact = on_water ? 1.0 - min((1.0 - fog(along)) / max(1.0 - fog(depth_seen), 1e-4), 1.0) : fog(along);
+    expected = add_fog(color, amount);
+    audit.values[slot + 2].y = color_error(expected, add_fog(color, exact));
+  }
+  audit.values[slot + 2].x = color_error(stored, expected);
+  audit.values[slot + 3].y = pack_color(stored);
+  audit.values[slot + 3].z = pack_color(expected);
+}

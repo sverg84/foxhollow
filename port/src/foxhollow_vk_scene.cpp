@@ -624,6 +624,75 @@ void capture_draw(const CapturedDraw& draw, void*) {
   }
 }
 
+void capture_sky(const CapturedDraw& draw, void*) {
+  if (draw.offscreen || draw.depthWrite || !draw.colorWrite || !draw.blend || draw.multipleMatrices ||
+      draw.texture == nullptr || draw.shading == nullptr || draw.projection[3][2] == 0.f ||
+      draw.projection[3][3] != 0.f) {
+    return;
+  }
+  Matrix matrix;
+  std::memcpy(&matrix, draw.matrices[draw.vertices.front().matrix], sizeof(matrix));
+  const TextureKey texture{draw.texture, draw.textureWidth, draw.textureHeight, draw.textureFormat};
+  if (sScene.sky.empty() || !(sScene.sky.back().layer.texture == texture) || !(sScene.sky.back().matrix == matrix)) {
+    auto& mesh = sScene.sky.emplace_back(SkyMesh{.matrix = matrix, .showFront = draw.showFront, .showBack = draw.showBack, .layer = {.texture = texture}});
+    mesh.layer.wrap = wrap_index(draw.wrapS, draw.wrapT);
+    mesh.layer.fog = draw.fog;
+    mesh.layer.opacity = draw.opacity;
+    mesh.layer.tint = std::to_array(draw.tint);
+    mesh.layer.fade = draw.fade;
+    for (size_t axis = 0; axis < 3; ++axis) {
+      mesh.layer.color[axis] = std::min(draw.shading->vertex.ambient[axis], 1.f) * draw.shading->vertex.material[axis];
+    }
+  }
+  for (const uint32_t index : draw.indices) {
+    const auto& vertex = draw.vertices[index];
+    const auto place_uv = [&vertex](const float (&m)[2][3]) {
+      return std::array{m[0][0] * vertex.uv[0] + m[0][1] * vertex.uv[1] + m[0][2],
+                        m[1][0] * vertex.uv[0] + m[1][1] * vertex.uv[1] + m[1][2]};
+    };
+    sScene.sky.back().layer.vertices.push_back(
+        {{vertex.position[0], vertex.position[1], vertex.position[2]},
+         place_uv(draw.uvMatrix),
+         place_uv(draw.fadeMatrix),
+         vertex.color});
+  }
+}
+
+void drop_hidden(SkyMesh& mesh) {
+  auto& vertices = mesh.layer.vertices;
+  size_t kept = 0;
+  for (size_t i = 0; i + 2 < vertices.size(); i += 3) {
+    const auto& a = vertices[i].position;
+    const auto& b = vertices[i + 1].position;
+    const auto& c = vertices[i + 2].position;
+    const float volume = a[0] * (b[1] * c[2] - b[2] * c[1]) + a[1] * (b[2] * c[0] - b[0] * c[2]) +
+                         a[2] * (b[0] * c[1] - b[1] * c[0]);
+    if (volume > 0.f ? mesh.showFront : mesh.showBack) {
+      std::copy_n(vertices.begin() + i, 3, vertices.begin() + kept);
+      kept += 3;
+    }
+  }
+  vertices.resize(kept);
+}
+
+void add_sky_layers(const Matrix& inverseView) {
+  for (auto& mesh : sScene.sky) {
+    auto& vertices = mesh.layer.vertices;
+    const Matrix world = multiply(inverseView, mesh.matrix.m);
+    for (auto& vertex : vertices) {
+      vertex.position = transform(world, vertex.position);
+      for (size_t axis = 0; axis < 3; ++axis) {
+        vertex.position[axis] -= inverseView.m[axis][3];
+      }
+    }
+    drop_hidden(mesh);
+    if (!vertices.empty()) {
+      sScene.environment.layers.push_back(std::move(mesh.layer));
+    }
+  }
+  sScene.sky.clear();
+}
+
 void print_mask(const char* name, const MaskStats& stats) {
   if (stats.frames == 0 && stats.failures == 0) {
     return;
@@ -954,6 +1023,30 @@ extern "C" void fhVkSceneLightTerrain(void (*light)(const FhVkSurface*, const fl
   sScene.light = light;
 }
 
+extern "C" void fhVkSceneBeginSky(void) {
+  sScene.environment = {};
+  sScene.sky.clear();
+  if (sScene.enabled && sScene.shading) {
+    aurora::gx::set_draw_capture(capture_sky, nullptr, true, true);
+  }
+}
+
+extern "C" void fhVkSceneEndSky(const float* view) {
+  if (sScene.enabled && sScene.shading) {
+    aurora::gx::set_draw_capture(nullptr, nullptr);
+    add_sky_layers(invert(view));
+  }
+}
+
+extern "C" void fhVkSceneSetSky(const FhVkSky* sky) {
+  auto& environment = sScene.environment;
+  environment.gradient = texture_key(sky->gradient);
+  std::ranges::copy(sky->tint, environment.tint.begin());
+  environment.clouds = texture_key(sky->clouds);
+  environment.cloudWrap = wrap_index(sky->clouds.wrapS, sky->clouds.wrapT);
+  environment.cloudOffset = {sky->cloudOffset[0], sky->cloudOffset[1]};
+}
+
 extern "C" void fhVkSceneSetLights(const FhVkLight* lights, uint32_t count, float brightness) {
   if (!sScene.scene) {
     return;
@@ -973,6 +1066,23 @@ extern "C" void fhVkSceneSetProbes(const FhVkProbe* probes, uint32_t count) {
     sScene.scene->probes.resize(std::min(count, ProbeLimit));
     std::memcpy(sScene.scene->probes.data(), probes, sScene.scene->probes.size() * sizeof(Probe));
   }
+}
+
+extern "C" void fhVkSceneSetWater(const FhVkWater* water) {
+  auto& environment = sScene.environment;
+  environment.waves = texture_key(water->waves);
+  environment.waveOffset = {water->scroll[0], water->scroll[1]};
+  environment.waveStrength = water->strength;
+}
+
+extern "C" int fhVkSceneWaterBounds(const void* key, float* low, float* high) {
+  const auto it = sScene.blocks.find(key);
+  if (it == sScene.blocks.end() || !it->second[FH_VK_WATER].floor) {
+    return 0;
+  }
+  std::ranges::copy(it->second[FH_VK_WATER].floor->low, low);
+  std::ranges::copy(it->second[FH_VK_WATER].floor->high, high);
+  return 1;
 }
 
 extern "C" void fhVkSceneAddBlock(const void* key, uint32_t part, const FhVkTriangles* terrain) {
@@ -1086,6 +1196,20 @@ extern "C" void fhVkSceneAddInstance(const void* key, float x, float y, float z)
 }
 
 extern "C" void fhVkSceneInvalidateBlock(const void* block) { sScene.blocks.erase(block); }
+
+extern "C" void fhVkSceneStoreLight(const void* texture) {
+  if (sScene.enabled && sScene.shading) {
+    aurora::gx::store_light_texture(texture);
+    sScene.lastShade.reset();
+  }
+}
+
+extern "C" void fhVkSceneStoreShine(const void* texture) {
+  if (sScene.enabled && sScene.shading) {
+    aurora::gx::store_shine_texture(texture);
+    sScene.lastShade.reset();
+  }
+}
 
 extern "C" void fhVkSceneFrame(void) {
   if (fhVkCheckFrame()) {

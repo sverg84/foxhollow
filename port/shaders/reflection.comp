@@ -1,0 +1,48 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+#include "hit_shading.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 7, rgba8) uniform writeonly image2D reflection;
+
+const float FLAT_SHARE = 0.25;
+const float FACING_SHARE = 0.04;
+
+vec4 reflect_scene(ivec2 pixel, ivec2 size) {
+  const vec3 eye = to_scene(vec4(0.0, 0.0, 0.0, 1.0));
+  const vec3 direction = normalize(to_scene(vec4(view_ray(pixel, size), 0.0)));
+  if ((params.shading & SHADE_DIRECT) != 0u) {
+    const vec3 forward = -to_scene(vec4(0.0, 0.0, 1.0, 0.0));
+    const Material direct = trace_material(eye, direction, 0.0, FAR, true, camera_frame());
+    const vec3 lit = direct.color * sun_shade(eye + direction * direct.distance + direct.normal * 0.25, direct);
+    return vec4(direct.valid ? mix(lit, unpackUnorm4x8(params.fog_color).rgb, fog(dot(direction, forward) * direct.distance)) : trace_sky(direction, camera_frame()).rgb,
+                0.0);
+  }
+  const vec4 center = view_position(pixel, size);
+  if (center.w == 0.0) {
+    return vec4(0.0);
+  }
+  const float seen = length(center.xyz);
+  const Material floor_hit = find_floor(eye, direction, seen, center.z);
+  if (!floor_hit.valid || (floor_hit.flags & FLAG_REFLECTIVE) == 0u) {
+    return vec4(0.0);
+  }
+  const Bounce bounce = trace_bounce(eye + direction * floor_hit.distance, direction, floor_hit.normal, seen);
+  vec4 color = bounce.color;
+  if (bounce.hit.valid) {
+    color.rgb = mix(color.rgb, unpackUnorm4x8(params.fog_color).rgb, reflection_fog(bounce.hit.distance, seen, -center.z));
+  }
+  const float grazing = pow(1.0 - clamp(-dot(direction, floor_hit.normal), 0.0, 1.0), 5.0);
+  const float share = mix(FLAT_SHARE, FACING_SHARE + (1.0 - FACING_SHARE) * grazing, params.fresnel);
+  return vec4(color.rgb, color.a * clamp(share * params.intensity, 0.0, 1.0) * (1.0 - fog(-center.z)));
+}
+
+void main() {
+  const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+  const ivec2 size = imageSize(scene_depth);
+  if (any(greaterThanEqual(pixel, size))) {
+    return;
+  }
+  imageStore(reflection, pixel, reflect_scene(pixel, size));
+}

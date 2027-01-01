@@ -1,3 +1,4 @@
+#include "foxhollow_rt.h"
 #include "main/sky_state.h"
 #include "main/dll/savegame_env.h"
 #include "main/render_envfx.h"
@@ -439,6 +440,7 @@ void sky2ApplyTextColor(void* context)
                 alpha = (int)(255.0f - 255.0f * (v / 15.0f));
             }
             setTextColor(context, (u8)s->colorR, (u8)s->colorG, (u8)s->colorB, (u8)alpha);
+            fhRtSetSkyTint((u8)s->colorR, (u8)s->colorG, (u8)s->colorB, (u8)alpha);
         }
         else
         {

@@ -1,3 +1,4 @@
+#include "foxhollow_rt.h"
 #include "global.h"
 #include "dolphin/card.h"
 #include "dolphin/math.h"
@@ -4449,6 +4450,7 @@ void setupWaterCausticTev(void)
     Texture* handle1;
     f32 fA, fB;
     GXColor temp;
+    const int traced = fhRtLoadWater(GX_TEXMAP2);
 
     newshadows_getReflectionScrollOffsets(&fA, &fB);
     selectReflectionTexture(0);
@@ -4510,6 +4512,8 @@ void setupWaterCausticTev(void)
         gWaterCausticKColor.b >>= 3;
         gWaterCausticKColor.a = gReflectionTintAlpha;
     }
+    if (traced && isHeavyFogEnabled() != 0)
+        gWaterCausticKColor.a = 0x40;
     temp = gWaterCausticKColor;
     GXSetTevKColor(GX_KCOLOR0, temp);
     GXSetTevKAlphaSel(GX_TEVSTAGE1, GX_TEV_KASEL_K0_A);
@@ -4565,6 +4569,24 @@ void setupWaterCausticTev(void)
     GXSetTevSwapMode(GX_TEVSTAGE3, GX_TEV_SWAP0, GX_TEV_SWAP0);
     GXSetTevColorOp(GX_TEVSTAGE3, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
     GXSetTevAlphaOp(GX_TEVSTAGE3, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+
+    if (traced)
+    {
+        GXSetNumTexGens(5);
+        GXSetTexCoordGen2(GX_TEXCOORD4, GX_TG_MTX3x4, GX_TG_POS, GX_TEXMTX1, GX_FALSE, GX_PTIDENTITY);
+        GXSetNumTevStages(5);
+        GXSetTevColorIn(GX_TEVSTAGE1, GX_CC_KONST, GX_CC_ZERO, GX_CC_ZERO, GX_CC_ZERO);
+        GXSetTevColorOp(GX_TEVSTAGE1, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVREG0);
+        if (isHeavyFogEnabled() == 0)
+            GXSetTevColorIn(GX_TEVSTAGE3, GX_CC_ZERO, GX_CC_C0, GX_CC_A0, GX_CC_TEXC);
+        GXSetTevDirect(GX_TEVSTAGE4);
+        GXSetTevOrder(GX_TEVSTAGE4, GX_TEXCOORD4, GX_TEXMAP2, GX_COLOR_NULL);
+        GXSetTevColorIn(GX_TEVSTAGE4, GX_CC_CPREV, GX_CC_TEXC, GX_CC_TEXA, GX_CC_ZERO);
+        GXSetTevAlphaIn(GX_TEVSTAGE4, GX_CA_ZERO, GX_CA_ZERO, GX_CA_ZERO, GX_CA_APREV);
+        GXSetTevSwapMode(GX_TEVSTAGE4, GX_TEV_SWAP0, GX_TEV_SWAP0);
+        GXSetTevColorOp(GX_TEVSTAGE4, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+        GXSetTevAlphaOp(GX_TEVSTAGE4, GX_TEV_ADD, GX_TB_ZERO, GX_CS_SCALE_1, GX_TRUE, GX_TEVPREV);
+    }
 
     GXSetBlendMode(GX_BM_BLEND, GX_BL_SRCALPHA, GX_BL_INVSRCALPHA, GX_LO_NOOP);
     GXSetCullMode(GX_CULL_NONE);

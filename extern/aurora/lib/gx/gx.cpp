@@ -1,5 +1,6 @@
 #include "gx.hpp"
 
+#include "capture.hpp"
 #include "pipeline.hpp"
 #include "texture.hpp"
 #include "../dolphin/vi/vi_internal.hpp"
@@ -518,6 +519,14 @@ void populate_pipeline_config(PipelineConfig& config, GXPrimitive primitive, GXV
       .alphaUpdate = alphaUpdate,
       .colorUpdate = g_gxState.colorUpdate,
   };
+  config.shaderConfig.auditView = capture::audit_view();
+  if (config.shaderConfig.auditView != 0 && config.blendMode != GX_BM_NONE) {
+    if (config.shaderConfig.alphaCompare) {
+      config.blendMode = GX_BM_NONE;
+    } else {
+      config.colorUpdate = false;
+    }
+  }
 }
 
 GXBindGroups build_bind_groups(const ShaderInfo& info) noexcept {

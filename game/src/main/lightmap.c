@@ -636,6 +636,7 @@ void sceneDraw(void) {
         t = 1;
     }
     flag = t;
+    fhRtBeginSky();
     if ((renderFlags & RENDERFLAG_OVERCAST) != 0) {
         (*gSkyInterface)->renderTimeOfDayBackdrop(0, 0);
         if (flag != 0) {
@@ -650,6 +651,7 @@ void sceneDraw(void) {
         (*gCloudActionInterface)->renderClouds(0, 0, 0, 0);
         drawSkyStars();
     }
+    fhRtEndSky(gCloudLayerTexture, skyA, skyB);
     if (gLightmapScreenImageEnabled != 0) {
         screenImageDraw(gLightmapScreenImageEnabled);
     }

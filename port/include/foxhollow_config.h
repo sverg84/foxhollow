@@ -30,6 +30,13 @@ typedef enum {
   FH_SETTING_RT_AMBIENT,
   FH_SETTING_RT_AMBIENT_RADIUS,
   FH_SETTING_RT_AMBIENT_INTENSITY,
+  FH_SETTING_RT_REFLECTIONS,
+  FH_SETTING_RT_REFLECTION_INTENSITY,
+  FH_SETTING_RT_REFLECTION_FRESNEL,
+  FH_SETTING_RT_WATER,
+  FH_SETTING_RT_WATER_INTENSITY,
+  FH_SETTING_RT_WATER_FRESNEL,
+  FH_SETTING_RT_WATER_RIPPLES,
   FH_SETTING_RT_LIGHTS,
   FH_SETTING_RT_EXTRA_LIGHTS,
   FH_SETTING_RT_LIGHT_BRIGHTNESS,
@@ -75,6 +82,13 @@ f32 fhConfigRtSunSize(void);
 int fhConfigRtAmbient(void);
 f32 fhConfigRtAmbientRadius(void);
 f32 fhConfigRtAmbientIntensity(void);
+int fhConfigRtReflections(void);
+f32 fhConfigRtReflectionIntensity(void);
+f32 fhConfigRtReflectionFresnel(void);
+int fhConfigRtWater(void);
+f32 fhConfigRtWaterIntensity(void);
+f32 fhConfigRtWaterFresnel(void);
+f32 fhConfigRtWaterRipples(void);
 int fhConfigRtLights(void);
 f32 fhConfigRtLightBrightness(void);
 f32 fhConfigRtTorchRange(void);
@@ -85,6 +99,8 @@ void fhConfigSetRt(int shadows, int lights, int extraLights, int debug);
 void fhConfigSetRtHardware(int hardware);
 void fhConfigSetRtSunSize(f32 size);
 void fhConfigSetRtAmbient(int ambient, f32 radius, f32 intensity);
+void fhConfigSetRtReflections(int reflections, f32 intensity, f32 fresnel);
+void fhConfigSetRtWater(int water, f32 intensity, f32 fresnel, f32 ripples);
 void fhConfigSetRtTorchRange(f32 range);
 void fhConfigSetRtTorchSize(f32 size);
 int fhConfigRevision(void);

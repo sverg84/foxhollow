@@ -534,6 +534,7 @@ void mapBlockRender_callList(u8 passSelect, u32 visArg, MapBlockData* block, Sha
             if (shader != NULL)
             {
                 flags = SHADER_FLAGS(shader);
+                fhRtMarkReflection(flags);
                 if (((flags & 0x80000000) == 0) && ((flags & 0x20000) == 0))
                 {
                     if (((shader != NULL) && ((flags & 0x80000) != 0)) || fhRtReplacesTerrainLights(flags))
@@ -718,7 +719,7 @@ static void mapBlockRender_setupShaderTextures(Shader* shader, int mode)
             texMtx = NULL;
         }
         addTexLayerStageKColor(texture, texMtx, 0, (GXColor*)&kColor);
-        if ((SHADER_FLAGS(shader) & 0x100) != 0)
+        if ((SHADER_FLAGS(shader) & 0x100) != 0 && !fhRtReplacesReflection(SHADER_FLAGS(shader)))
         {
             addSmallReflectionTevStage();
         }
@@ -831,7 +832,7 @@ static void mapBlockRender_setupShaderTextures(Shader* shader, int mode)
                 addVertexColorStage();
             }
         }
-        if ((SHADER_FLAGS(shader) & 0x100) != 0)
+        if ((SHADER_FLAGS(shader) & 0x100) != 0 && !fhRtReplacesReflection(SHADER_FLAGS(shader)))
         {
             addSmallReflectionTevStage();
         }

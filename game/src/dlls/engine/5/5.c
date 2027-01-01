@@ -1,3 +1,4 @@
+#include "foxhollow_rt.h"
 #include "main/sky_state.h"
 #include "main/dll/savegame_env.h"
 #include "main/dll/savegame_load.h"
@@ -1448,6 +1449,7 @@ void skyRenderTimeOfDayBackdrop(void) {
         (*gSky2Interface)->applyTextColor(0);
         GXSetFog(GX_FOG_NONE, 0.0f, 0.0f, 0.0f, 0.0f, fogColor);
         selectTexture(texC, 0);
+        fhRtSetSkyGradient(texC);
         gxSetOpaqueNoZWriteMode();
         GXSetTevOrder(GX_TEVSTAGE0, GX_TEXCOORD0, GX_TEXMAP0, GX_COLOR_NULL);
         GXSetTevDirect(GX_TEVSTAGE0);

@@ -1,3 +1,4 @@
+#include "foxhollow_vk.h"
 #include "dolphin/math.h"
 #include "main/texture.h"
 #include "game/objects/object.h"
@@ -247,6 +248,7 @@ void Rcp_UpdateDistortionTextures(void) {
             Rcp_ResetTextureStageState();
             addSphereMapLitStages(gRcpDistortTexture, (f32*)mtx, &texColor, 0);
             Rcp_ApplyTextureStageCounts();
+            fhVkSceneStoreShine(((RcpDistortSlot*)slots[0])[i].texture + sizeof(Texture));
             Rcp_DrawWarpDistortionMesh((f32)(i * 0x20), 0.0f);
             GXCopyTex(((RcpDistortSlot*)slots[0])[i].texture + sizeof(Texture), 0);
             tex = (Texture*)((RcpDistortSlot*)slots[0])[i].texture;
@@ -279,6 +281,7 @@ void Rcp_UpdateDistortionTextures(void) {
             gxLoadObjectLights(model[0], lights);
             lightGetColor(0, &outColor.r, &outColor.g, &outColor.b);
             GXSetChanAmbColor(GX_COLOR0, outColor);
+            fhVkSceneStoreLight(((RcpDistortSlot*)slots[0])[i].texture + sizeof(Texture));
             Rcp_DrawWarpDistortionMesh((f32)(i * 0x20), 0.0f);
             GXCopyTex(((RcpDistortSlot*)slots[0])[i].texture + sizeof(Texture), (i == clearSlot) ? GX_TRUE : GX_FALSE);
             tex = (Texture*)((RcpDistortSlot*)slots[0])[i].texture;

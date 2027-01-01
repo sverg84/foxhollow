@@ -1,3 +1,5 @@
+#include "foxhollow_audit.h"
+#include "foxhollow_audit.hpp"
 #include "foxhollow_config.h"
 #include "foxhollow_rt.h"
 #include "foxhollow_rt_masks.hpp"
@@ -264,11 +266,77 @@ void draw_masks(const gfx::DrawContext& context, const wgpu::RenderPassEncoder& 
   pass.Draw(3);
 }
 
+void copy_water(const gfx::EncoderTaskContext&, const wgpu::CommandEncoder& encoder, const void* payload, size_t,
+                void*) {
+  uint32_t index;
+  std::memcpy(&index, payload, sizeof(index));
+  const vk::ShareSession* session = vk::frame_session();
+  const auto texture = std::exchange(sWaterTextures[index], nullptr);
+  if (session == nullptr || session->image_count() <= WaterImage || texture.GetWidth() != session->width() ||
+      texture.GetHeight() != session->height()) {
+    return;
+  }
+  const wgpu::TexelCopyTextureInfo from{.texture = session->image(WaterImage).texture};
+  const wgpu::TexelCopyTextureInfo to{.texture = texture};
+  const wgpu::Extent3D size{session->width(), session->height(), 1};
+  encoder.CopyTextureToTexture(&from, &to, &size);
+}
+
+bool share_water(uint32_t width, uint32_t height) {
+  if (sWaterTask == gfx::InvalidEncoderTask) {
+    sWaterTask = gfx::register_encoder_task_type({.label = "Foxhollow water", .callback = copy_water});
+  }
+  const uint32_t index = sWaterFrame++ % RetainedFrames;
+  sWaterTextures[index] = aurora::gx::screen_texture(WaterKey.data(), width, height);
+  return gfx::push_encoder_task(sWaterTask, &index, sizeof(index));
+}
+
+vk::MaskView reflection_view(const vk::MaskView& base, const FhRtView* view, float shadowStrength) {
+  vk::MaskView mask = base;
+  mask.shadowStrength = shadowStrength;
+  mask.fogColor = {view->fogColor[0], view->fogColor[1], view->fogColor[2]};
+  mask.fogRange = {view->fogStart, view->fogEnd > view->fogStart ? 1.f / (view->fogEnd - view->fogStart) : 0.f};
+  mask.shading = ShadeLight | ShadeSun;
+  fhRtSunDirection(mask.sun.data());
+  return mask;
+}
+
+vk::Mask audit_mask() {
+  switch (foxhollow::audit::kind()) {
+  case vk::AuditKind::Shadow:
+    return vk::Mask::Shadow;
+  case vk::AuditKind::Lights:
+    return vk::Mask::Light;
+  case vk::AuditKind::Ambient:
+  case vk::AuditKind::Open:
+  case vk::AuditKind::Closed:
+    return vk::Mask::Ambient;
+  case vk::AuditKind::Water:
+    return vk::Mask::Water;
+  default:
+    return vk::Mask::Reflection;
+  }
+}
 } // namespace
+
+extern "C" int fhRtWater(void) { return fhConfigRtWater() != 0 && fhRtHardware() != 0; }
+
+extern "C" int fhRtLoadWater(int map) {
+  if (!sWaterReady || fhRtWaterDrawn() == 0) {
+    return 0;
+  }
+  GXTexObj object;
+  GXInitTexObj(&object, WaterKey.data(), WaterTextureWidth, WaterTextureHeight, GX_TF_RGBA8, GX_CLAMP, GX_CLAMP,
+               GX_FALSE);
+  GXLoadTexObj(&object, static_cast<GXTexMapID>(map));
+  return 1;
+}
 
 extern "C" int fhRtHardware(void) { return fhConfigRtHardware() != 0 && fhVkReady() != 0; }
 
 extern "C" int fhRtAmbient(void) { return fhConfigRtAmbient() != 0 && fhRtHardware() != 0; }
+
+extern "C" int fhRtReflections(void) { return fhConfigRtReflections() != 0 && fhRtHardware() != 0; }
 
 extern "C" int fhRtLights(void) { return fhConfigRtLights() != 0 && fhRtHardware() != 0; }
 
@@ -315,6 +383,23 @@ extern "C" void fhRtDrawMasks(const FhRtView* view, int outdoors, int shadows, i
     mask.rays = debug == DebugAmbientReference ? ReferenceRays : AmbientRays;
     mask.filtered = debug != DebugAmbientReference && debug != DebugAmbientRaw;
     mask.radius = fhConfigRtAmbientRadius();
+  }
+  if (drawReflection) {
+    auto& mask = masks[static_cast<size_t>(vk::Mask::Reflection)].emplace(
+        reflection_view(base, view, drawShadow ? strength : 0.f));
+    mask.intensity = fhConfigRtReflectionIntensity();
+    mask.fresnel = fhConfigRtReflectionFresnel();
+    mask.shading = debug == DebugReflectionUnlit   ? 0u
+                   : debug == DebugReflectionNoSun ? ShadeLight
+                   : debug == DebugReflectionMatch ? ShadeLight | ShadeSun | ShadeDirect
+                                                   : ShadeLight | ShadeSun;
+  }
+  if (drawWater) {
+    auto& mask =
+        masks[static_cast<size_t>(vk::Mask::Water)].emplace(reflection_view(base, view, drawShadow ? strength : 0.f));
+    mask.intensity = fhConfigRtWaterIntensity();
+    mask.fresnel = fhConfigRtWaterFresnel();
+    mask.shading |= debug == DebugWaterMirror ? ShowMirror : debug == DebugWaterNormals ? ShowNormals : 0u;
   }
   if (drawLight) {
     auto& mask = masks[static_cast<size_t>(vk::Mask::Light)].emplace(base);

@@ -1,0 +1,234 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+
+#define RESULT_ACCESS readonly
+#include "trace_common.glsl"
+#include "light_common.glsl"
+
+#define BLOCKER_FLAGS gl_RayFlagsNoneEXT
+#define RUN_BLOCKER_QUERY(query) RUN_QUERY(query)
+#include "light_trace.glsl"
+#include "audit_common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const uint FLAG_INDOOR = 2;
+const uint FLAG_CHARACTER = 4;
+const float FAR = 1e5;
+const float INDOOR_FLOOR_REACH = 400.0;
+const float INDOOR_SHADOW_REACH = 200.0;
+const float BIAS_FADE_START = 0.1;
+const float BIAS_FADE_END = 0.4;
+const uint RAYS_PER_STEP = 16;
+const int SEAM_RAYS = 16;
+const int SEAM_HITS = 14;
+const float SEAM_WIDTH = 0.01;
+
+struct Exact {
+  bool valid;
+  float distance;
+  float depth;
+  vec3 position;
+  vec3 normal;
+  uint flags;
+  bool terrain;
+};
+
+Exact find_surface(ivec2 pixel, ivec2 size) {
+  Exact exact = Exact(false, 0.0, 0.0, vec3(0.0), vec3(0.0), 0u, false);
+  const vec3 eye = to_scene(vec4(0.0, 0.0, 0.0, 1.0));
+  const vec3 ray = view_ray(pixel, size);
+  const vec3 direction = normalize(to_scene(vec4(ray, 0.0)));
+  rayQueryEXT query;
+  rayQueryInitializeEXT(query, scene, gl_RayFlagsNoneEXT, MASK_TERRAIN | MASK_OBJECT | MASK_SHEET, eye, 0.0, direction,
+                        FAR);
+  RUN_QUERY(query)
+  if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) {
+    return exact;
+  }
+  Geometry geometry =
+      params.geometries.items[rayQueryGetIntersectionInstanceCustomIndexEXT(query, true) +
+                              rayQueryGetIntersectionGeometryIndexEXT(query, true)];
+  const int triangle = rayQueryGetIntersectionPrimitiveIndexEXT(query, true);
+  const vec3 a = geometry.positions.values[geometry.indices.values[triangle * 3]];
+  const vec3 b = geometry.positions.values[geometry.indices.values[triangle * 3 + 1]];
+  const vec3 c = geometry.positions.values[geometry.indices.values[triangle * 3 + 2]];
+  const vec2 weights = rayQueryGetIntersectionBarycentricsEXT(query, true);
+  const vec3 local = a + (b - a) * weights.x + (c - a) * weights.y;
+  const vec3 face = cross(b - a, c - a) * mat3(rayQueryGetIntersectionWorldToObjectEXT(query, true));
+  exact.valid = true;
+  exact.distance = rayQueryGetIntersectionTEXT(query, true);
+  exact.depth = exact.distance / length(ray);
+  exact.position = rayQueryGetIntersectionObjectToWorldEXT(query, true) * vec4(local, 1.0);
+  exact.normal = normalize(faceforward(face, direction, face));
+  exact.flags = geometry.flags;
+  const Hit ground = trace(eye, direction, exact.distance + 0.5, MASK_TERRAIN, gl_RayFlagsNoneEXT);
+  exact.terrain = ground.distance >= 0.0 && abs(ground.distance - exact.distance) < 0.01;
+  return exact;
+}
+
+float exact_offset(vec3 position) {
+  return 0.01 + 4e-6 * max(abs(position.x), max(abs(position.y), abs(position.z)));
+}
+
+float shade_sun(vec3 origin, Exact exact, vec2 point, bool indoors) {
+  const vec3 side = normalize(cross(params.sun, abs(params.sun.y) > 0.95 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0)));
+  const vec3 up = cross(side, params.sun);
+  const float ring = params.sun_size * sqrt(point.x);
+  const float angle = point.y * 6.2831853;
+  const vec3 direction = normalize(params.sun + (side * cos(angle) + up * sin(angle)) * ring);
+  const Hit hit = trace(origin, direction, indoors ? INDOOR_SHADOW_REACH : FAR,
+                        indoors ? MASK_OBJECT : MASK_TERRAIN | MASK_OBJECT, gl_RayFlagsNoneEXT);
+  if (hit.distance < 0.0) {
+    return 0.0;
+  }
+  return (hit.flags & FLAG_CHARACTER) != 0u && exact.terrain ? 1.0 : params.base_shade;
+}
+
+bool through_seam(vec3 origin, vec3 direction) {
+  const vec3 side = normalize(cross(direction, abs(direction.y) > 0.95 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0)));
+  const vec3 up = cross(side, direction);
+  int hits = 0;
+  for (int i = 0; i < SEAM_RAYS; ++i) {
+    const float angle = (float(i) + 0.5) * 6.2831853 / float(SEAM_RAYS);
+    const vec3 beside = origin + (side * cos(angle) + up * sin(angle)) * SEAM_WIDTH;
+    hits += trace(beside, direction, params.radius, MASK_TERRAIN | MASK_OBJECT, gl_RayFlagsNoneEXT).distance >= 0.0 ? 1 : 0;
+  }
+  return hits >= SEAM_HITS;
+}
+
+vec3 occlude(vec3 origin, vec3 normal, vec2 point) {
+  const vec3 side = normalize(cross(normal, abs(normal.y) > 0.95 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0)));
+  const vec3 up = cross(side, normal);
+  const float angle = point.y * 6.2831853;
+  const vec3 direction = (side * cos(angle) + up * sin(angle)) * sqrt(point.x) + normal * sqrt(1.0 - point.x);
+  const Hit hit = trace(origin, direction, params.radius, MASK_TERRAIN | MASK_OBJECT, gl_RayFlagsNoneEXT);
+  if (hit.distance >= 0.0) {
+    return vec3(1.0 - hit.distance / params.radius, 0.0, 0.0);
+  }
+  return audit.kind == AUDIT_CLOSED && !through_seam(origin, direction) ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);
+}
+
+vec3 light_visibility(vec3 origin, Exact exact, ivec2 pixel, uint index, uint lit, out vec3 total) {
+  vec3 visible = vec3(0.0);
+  total = vec3(0.0);
+  for (uint i = 0; i < params.lights.count; ++i) {
+    const Light light = params.lights.items[i];
+    vec3 energy = light_energy(light, exact.position, exact.normal, lit == LIT_ADDED);
+    if (lit != LIT_ADDED) {
+      energy = vec3(strongest(energy));
+    }
+    if (strongest(energy) <= 0.0) {
+      continue;
+    }
+    const vec3 toward = light.position - origin;
+    const float distance = length(toward);
+    const vec3 direction = toward / max(distance, 1e-4);
+    const vec3 side = normalize(cross(direction, abs(direction.y) > 0.95 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0)));
+    const vec3 up = cross(side, direction);
+    const vec2 point = audit_sample(pixel, index, i + 1u);
+    const float ring = min(light.radius, distance * 0.5) * sqrt(point.x);
+    const float angle = point.y * 6.2831853;
+    const float hit =
+        trace_light(origin, light.position + (side * cos(angle) + up * sin(angle)) * ring, light.clearance);
+    total += energy;
+    visible += hit < 0.0 ? energy : vec3(0.0);
+  }
+  return visible;
+}
+
+vec4 finish_light(uint lit, vec3 total, vec3 visible) {
+  if (lit == LIT_ADDED) {
+    return vec4(visible * params.lights.brightness, 1.0);
+  }
+  if (lit == LIT_OBJECT) {
+    const float ambient = params.lights.ambient;
+    return vec4(0.0, 0.0, 0.0,
+                max(min(ambient + visible.x, 1.0) / max(min(ambient + total.x, 1.0), 1e-3), OBJECT_FLOOR));
+  }
+  const float ratio = max(total.x > 0.0 ? visible.x / total.x : 1.0, lit == LIT_MODULATED ? MODULATED_FLOOR : BLENDED_FLOOR);
+  return vec4(0.0, 0.0, 0.0, mix(1.0, ratio, smoothstep(0.0, SHADED_ENERGY, total.x)));
+}
+
+float light_value(vec4 light) {
+  return min(dot(light.rgb, vec3(0.2126, 0.7152, 0.0722)) * ALBEDO_LIMIT, 1.0) + light.a;
+}
+
+void main() {
+  const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+  const ivec2 size = imageSize(scene_depth);
+  if (any(greaterThanEqual(pixel, size))) {
+    return;
+  }
+  const uint slot = audit_slot(pixel, size);
+  check_frozen(pixel, slot);
+  if (audit.step == 0u) {
+    audit.values[slot + 1] = vec4(0.0);
+    audit.values[slot + 2] = vec4(1.0, 1.0, 1.0, float(STATE_EMPTY));
+    audit.values[slot + 3] = vec4(0.0);
+  }
+  const vec4 center = view_position(pixel, size);
+  if (center.w == 0.0 || is_sky(pixel)) {
+    return;
+  }
+  const Exact exact = find_surface(pixel, size);
+  if (!exact.valid || abs(exact.depth + center.z) > 0.1 - center.z * 0.002) {
+    audit.values[slot + 2].w = float(STATE_LEFT_OUT);
+    return;
+  }
+  const vec3 toward_eye = normalize(to_scene(vec4(0.0, 0.0, 0.0, 1.0)) - exact.position);
+  const vec3 origin = exact.position + (exact.normal + toward_eye) * exact_offset(exact.position);
+  const uint first = audit.step * RAYS_PER_STEP;
+  const uint lit = exact.flags >> LIT_SHIFT & 7u;
+  bool indoors = false;
+  if (audit.kind == AUDIT_SHADOW) {
+    uint flags = exact.flags;
+    if (!exact.terrain) {
+      const Hit ground = trace(origin, vec3(0.0, -1.0, 0.0), INDOOR_FLOOR_REACH, MASK_TERRAIN, gl_RayFlagsNoneEXT);
+      flags = ground.distance >= 0.0 ? ground.flags : 0u;
+    }
+    indoors = (flags & FLAG_INDOOR) != 0u;
+  }
+  vec4 sum = vec4(0.0);
+  vec3 total = vec3(0.0);
+  for (uint i = first; i < first + RAYS_PER_STEP; ++i) {
+    if (audit.kind == AUDIT_SHADOW) {
+      sum.x += shade_sun(origin, exact, audit_sample(pixel, i, 0u), indoors);
+    } else if (audit.kind == AUDIT_LIGHTS) {
+      sum.xyz += light_visibility(origin, exact, pixel, i, lit, total);
+    } else {
+      sum.xyz += occlude(origin, exact.normal, audit_sample(pixel, i, 0u));
+    }
+  }
+  audit.values[slot + 1] += sum;
+  if (audit.step + 1u < audit.steps) {
+    return;
+  }
+  const vec3 mean = audit.values[slot + 1].xyz / float(audit.steps * RAYS_PER_STEP);
+  vec4 out_value = vec4(0.0, 0.0, 0.0, float(STATE_VALID));
+  if (audit.kind == AUDIT_SHADOW) {
+    out_value.xyz = vec3(imageLoad(results[0], pixel).x, 1.0 - mean.x, imageLoad(traced, pixel).x);
+  } else if (audit.kind == AUDIT_LIGHTS) {
+    const Surface surface = read_surface(pixel, size);
+    const vec3 position = to_scene(vec4(surface.position, 1.0));
+    const vec3 normal = normalize(to_scene(vec4(surface.normal, 0.0)));
+    const uint raw_lit = uint(imageLoad(traced, pixel).x);
+    vec3 raw_total = vec3(0.0);
+    for (uint i = 0; i < params.lights.count; ++i) {
+      const vec3 energy = light_energy(params.lights.items[i], position, normal, raw_lit == LIT_ADDED);
+      raw_total += raw_lit == LIT_ADDED ? energy : vec3(strongest(energy));
+    }
+    const vec4 raw = raw_lit == LIT_NONE ? vec4(0.0, 0.0, 0.0, 1.0)
+                                         : finish_light(raw_lit, raw_total, raw_total * imageLoad(light_traced, pixel).rgb);
+    out_value.xyz = vec3(light_value(imageLoad(light_result, pixel)), light_value(finish_light(lit, total, mean)),
+                         light_value(raw));
+  } else {
+    const float fade = 1.0 - smoothstep(BIAS_FADE_START, BIAS_FADE_END, surface_bias(center.z) / params.radius);
+    out_value.xyz = vec3(imageLoad(results[1], pixel).x, 1.0 - mean.x * fade, imageLoad(traced, pixel).x);
+    audit.values[slot + 3].x = mean.y;
+    audit.values[slot + 4].x = mean.z;
+  }
+  audit.values[slot + 2] = out_value;
+  audit.values[slot + 3].yzw = vec3(float(lit), exact.terrain ? 1.0 : 0.0, float(exact.flags & 0xffu));
+}

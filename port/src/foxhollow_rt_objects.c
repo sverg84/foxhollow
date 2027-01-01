@@ -190,6 +190,17 @@ static int fhRtReachesView(const GameObject* obj, const f32* sun, f32 length, f3
                                 obj->anim.worldPosZ - playerMapOffsetZ, fhRtObjectRadius(obj) + margin, sun, length);
 }
 
+static int fhRtReachesReflection(const GameObject* obj, f32 low, f32 high)
+{
+    static const f32 down[3] = {0.0f, -1.0f, 0.0f};
+    const f32 radius = fhRtObjectRadius(obj);
+    const f32 x = obj->anim.worldPosX - playerMapOffsetX;
+    const f32 y = obj->anim.worldPosY;
+    const f32 z = obj->anim.worldPosZ - playerMapOffsetZ;
+    return y + radius >= low &&
+           fhRtSweepReachesView(x, 2.0f * low - y, z, radius, down, 2.0f * (high - low));
+}
+
 static int fhRtReachesLight(const GameObject* obj)
 {
     return fhRtLightReachesView(obj->anim.worldPosX - playerMapOffsetX, obj->anim.worldPosY,
