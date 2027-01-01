@@ -9,6 +9,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -207,5 +209,8 @@ struct FramePacket {
   StagingHighWater copied;
   AuroraStats stats{};
 };
+
+std::optional<size_t> acquire_split_staging();
+void split_submit(FramePacket& frame, FrameOp op, size_t stagingSlot, std::function<void()> afterSubmit);
 
 } // namespace aurora::gfx::detail

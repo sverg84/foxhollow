@@ -981,6 +981,7 @@ bool push_custom_draw(DrawTypeId type, const void* payload, size_t payloadSize) 
   return true;
 }
 
+
 void begin_offscreen(uint32_t width, uint32_t height) {
   ZoneScoped;
   AURORA_ASSERT(width != 0 && height != 0, "begin_offscreen requires nonzero dimensions ({}x{})", width, height);
@@ -1079,6 +1080,30 @@ bool resolve_pass(const ResolveDesc& desc, ResolvedTargets& out) {
   // without a consumer.
   prevPass.discardable = !prevPass.has_consumer() && !prevPass.has_content();
   enqueue_pass(current_frame_packet(), g_recorder.currentRenderPass);
+  resume_efb_pass_loading(prevPass);
+  return true;
+}
+
+bool split_frame(std::function<void()> afterSubmit) {
+  gx::fifo::drain();
+  if (!g_recorder.active() || g_recorder.currentRenderPass == UINT32_MAX || g_recorder.inOffscreen ||
+      g_recorder.suppressRenderWorker) {
+    return false;
+  }
+  const auto stagingSlot = detail::acquire_split_staging();
+  if (!stagingSlot) {
+    return false;
+  }
+
+  auto& frame = current_frame_packet();
+  auto& prevPass = current_render_passes()[g_recorder.currentRenderPass];
+  prevPass.discardable = !prevPass.has_consumer() && !prevPass.has_content();
+  enqueue_pass(frame, g_recorder.currentRenderPass);
+  for (ByteBuffer* buffer : {&frame.verts, &frame.uniforms, &frame.indices, &frame.storage}) {
+    buffer->append_zeroes(AURORA_ALIGN(buffer->size(), 4) - buffer->size());
+  }
+  detail::split_submit(frame, capture_frame_op(frame, FrameOpType::RenderPass, UINT32_MAX), *stagingSlot,
+                       std::move(afterSubmit));
   resume_efb_pass_loading(prevPass);
   return true;
 }

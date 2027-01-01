@@ -167,6 +167,13 @@ std::optional<size_t> FrameSlotPool::try_acquire() {
   return std::nullopt;
 }
 
+void FrameSlotPool::reserve(size_t slot) {
+  std::lock_guard lock{m_mutex};
+  if (slot < m_freeSlots.size()) {
+    m_freeSlots[slot] = false;
+  }
+}
+
 void FrameSlotPool::release(size_t slot) {
   {
     std::lock_guard lock{m_mutex};

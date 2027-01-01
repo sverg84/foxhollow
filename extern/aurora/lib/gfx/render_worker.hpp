@@ -63,6 +63,7 @@ public:
 
   size_t acquire();
   std::optional<size_t> try_acquire();
+  void reserve(size_t slot);
   void release(size_t slot);
   void reset();
   [[nodiscard]] size_t free_count() const;

@@ -403,6 +403,10 @@ void copy_staging_to_high_water(wgpu::CommandEncoder& cmd, FramePacket& frame, c
 } // namespace
 
 namespace detail {
+void flush_staging(wgpu::CommandEncoder& cmd, FramePacket& frame, const FrameOp& op) {
+  copy_staging_to_high_water(cmd, frame, op);
+}
+
 void encode_op(wgpu::CommandEncoder& cmd, FramePacket& frame, const FrameOp& op) {
   copy_staging_to_high_water(cmd, frame, op);
   switch (op.type) {

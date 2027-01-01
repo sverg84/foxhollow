@@ -1087,14 +1087,18 @@ static void stop_pipeline_cache_writer() {
   g_pipelineCacheWriteQueue.clear();
 }
 
+static PipelinePriority draw_pipeline_priority() {
+  return g_config.waitForPipelines ? PipelinePriority::Blocking : PipelinePriority::Normal;
+}
+
 PipelineRef find_pipeline(const clear::PipelineConfig& config, const RenderTargetLayout& layout) {
   remember_pipeline_config(ShaderType::Clear, config, current_frame(), true);
-  return resolve_pipeline(ShaderType::Clear, config, layout, PipelinePriority::Normal);
+  return resolve_pipeline(ShaderType::Clear, config, layout, draw_pipeline_priority());
 }
 
 PipelineRef find_pipeline(const gx::PipelineConfig& config, const RenderTargetLayout& layout) {
   remember_pipeline_config(ShaderType::GX, config, current_frame(), true);
-  return resolve_pipeline(ShaderType::GX, config, layout, PipelinePriority::Normal);
+  return resolve_pipeline(ShaderType::GX, config, layout, draw_pipeline_priority());
 }
 
 #ifdef AURORA_ENABLE_RMLUI

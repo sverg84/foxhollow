@@ -1,6 +1,7 @@
 #include "frame.hpp"
 
 #include "depth_peek.hpp"
+#include "encoding.hpp"
 #include "pipeline_cache.hpp"
 #include "recording.hpp"
 #include "render_worker.hpp"
@@ -50,6 +51,7 @@ enum class BufferMapState {
 std::array<wgpu::Buffer, StagingBufferCount> g_stagingBuffers;
 std::array<std::atomic<BufferMapState>, StagingBufferCount> g_mappingStates;
 uint32_t g_frameIndex = UINT32_MAX;
+bool g_splitStagingReady = false;
 
 std::array<FramePacket, FrameSlotCount> g_framePackets;
 uint64_t g_nextFrameId = 1;
@@ -211,6 +213,16 @@ void pace_frame_start() {
     wait_for_gpu_progress(sleepDuration);
     nowNs = timestamp_ns(PresentClock::now());
   }
+}
+
+void create_staging_buffer(size_t slot) {
+  const auto label = fmt::format("Staging Buffer {}", slot);
+  const wgpu::BufferDescriptor descriptor{
+      .label = label.c_str(),
+      .usage = wgpu::BufferUsage::MapWrite | wgpu::BufferUsage::CopySrc,
+      .size = StagingBufferSize,
+  };
+  g_stagingBuffers[slot] = g_device.CreateBuffer(&descriptor);
 }
 
 void map_staging_buffer(size_t slot, bool releaseSlotOnCompletion = false) {
@@ -426,15 +438,18 @@ void initialize() {
                "Shared Index Buffer");
   createBuffer(g_resources.storageBuffer, wgpu::BufferUsage::Storage | wgpu::BufferUsage::CopyDst, StorageBufferSize,
                "Shared Storage Buffer");
-  for (size_t i = 0; i < g_stagingBuffers.size(); ++i) {
-    const auto label = fmt::format("Staging Buffer {}", i);
-    createBuffer(g_stagingBuffers[i], wgpu::BufferUsage::MapWrite | wgpu::BufferUsage::CopySrc, StagingBufferSize,
-                 label.c_str());
+  g_splitStagingReady = false;
+  for (size_t i = 0; i < StagingBufferCount; ++i) {
+    if (i < BaseStagingBufferCount) {
+      create_staging_buffer(i);
+    } else {
+      g_stagingSlots.reserve(i);
+    }
   }
   for (auto& state : g_mappingStates) {
     state.store(BufferMapState::Unmapped, std::memory_order_release);
   }
-  for (size_t slot = 0; slot < g_stagingBuffers.size(); ++slot) {
+  for (size_t slot = 0; slot < BaseStagingBufferCount; ++slot) {
     map_staging_buffer(slot);
   }
 
@@ -620,6 +635,61 @@ std::optional<size_t> acquire_mapped_staging_buffer() {
   }
 }
 
+void map_packet_buffers(FramePacket& frame, size_t stagingSlot) {
+  size_t bufferOffset = 0;
+  const auto& stagingBuf = g_stagingBuffers[stagingSlot];
+  const auto mapBuffer = [&](ByteBuffer& buf, uint64_t size) {
+    if (size <= 0) {
+      return;
+    }
+    const size_t length = buf.size();
+    buf = ByteBuffer{static_cast<u8*>(stagingBuf.GetMappedRange(bufferOffset, size)), length, static_cast<size_t>(size)};
+    bufferOffset += size;
+  };
+  mapBuffer(frame.verts, VertexBufferSize);
+  mapBuffer(frame.uniforms, UniformBufferSize);
+  mapBuffer(frame.indices, IndexBufferSize);
+  mapBuffer(frame.storage, StorageBufferSize);
+  if constexpr (UseTextureBuffer) {
+    mapBuffer(frame.textureUpload, TextureUploadSize);
+  }
+}
+
+namespace detail {
+std::optional<size_t> acquire_split_staging() {
+  if (!g_splitStagingReady) {
+    g_splitStagingReady = true;
+    for (size_t slot = BaseStagingBufferCount; slot < StagingBufferCount; ++slot) {
+      create_staging_buffer(slot);
+      map_staging_buffer(slot, true);
+    }
+  }
+  return acquire_mapped_staging_buffer();
+}
+
+void split_submit(FramePacket& frame, FrameOp op, size_t stagingSlot, std::function<void()> afterSubmit) {
+  render_worker::enqueue_encode_pass(
+      frame.frameId, op.index,
+      [packet = &frame, op = std::move(op), stagingSlot, afterSubmit = std::move(afterSubmit)] {
+        const size_t previousSlot = packet->stagingBuffer;
+        flush_staging(packet->encoder, *packet, op);
+        g_stagingBuffers[previousSlot].Unmap();
+        g_mappingStates[previousSlot].store(BufferMapState::Unmapped, std::memory_order_release);
+        constexpr wgpu::CommandBufferDescriptor CommandDescriptor{.label = "Redraw command buffer"};
+        const auto commands = packet->encoder.Finish(&CommandDescriptor);
+        g_queue.Submit(1, &commands);
+        if (afterSubmit) {
+          afterSubmit();
+        }
+        constexpr wgpu::CommandEncoderDescriptor EncoderDescriptor{.label = "Redraw encoder"};
+        packet->encoder = g_device.CreateCommandEncoder(&EncoderDescriptor);
+        packet->stagingBuffer = stagingSlot;
+        map_staging_buffer(previousSlot, true);
+      });
+  map_packet_buffers(frame, stagingSlot);
+}
+} // namespace detail
+
 bool begin_frame() {
   ZoneScoped;
   // pace_frame_start();
@@ -635,22 +705,7 @@ bool begin_frame() {
   frame.frameId = g_nextFrameId++;
   frame.frameIndex = g_frameIndex;
   frame.stagingBuffer = *stagingSlot;
-  size_t bufferOffset = 0;
-  const auto& stagingBuf = g_stagingBuffers[*stagingSlot];
-  const auto mapBuffer = [&](ByteBuffer& buf, uint64_t size) {
-    if (size <= 0) {
-      return;
-    }
-    buf = ByteBuffer{static_cast<u8*>(stagingBuf.GetMappedRange(bufferOffset, size)), static_cast<size_t>(size)};
-    bufferOffset += size;
-  };
-  mapBuffer(frame.verts, VertexBufferSize);
-  mapBuffer(frame.uniforms, UniformBufferSize);
-  mapBuffer(frame.indices, IndexBufferSize);
-  mapBuffer(frame.storage, StorageBufferSize);
-  if constexpr (UseTextureBuffer) {
-    mapBuffer(frame.textureUpload, TextureUploadSize);
-  }
+  map_packet_buffers(frame, *stagingSlot);
 
   begin_recording(frame, frameSlot);
   begin_pipeline_frame();
@@ -678,9 +733,9 @@ void end_frame(EndFrameCallback callback) {
   end_pipeline_frame();
   ++g_frameIndex;
 
-  const size_t stagingSlot = frame.stagingBuffer;
-  render_worker::enqueue_end_frame(frameId, [frameSlot, stagingSlot, callback = std::move(callback)]() mutable {
+  render_worker::enqueue_end_frame(frameId, [frameSlot, callback = std::move(callback)]() mutable {
     auto& packet = g_framePackets[frameSlot];
+    const size_t stagingSlot = packet.stagingBuffer;
     g_stagingBuffers[stagingSlot].Unmap();
     g_mappingStates[stagingSlot].store(BufferMapState::Unmapped, std::memory_order_release);
     auto encoder = std::move(packet.encoder);

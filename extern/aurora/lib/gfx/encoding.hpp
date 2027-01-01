@@ -8,6 +8,7 @@ bool bind_pipeline(PipelineRef ref, const wgpu::RenderPassEncoder& pass);
 void bind_pipeline(const wgpu::RenderPipeline& pipeline, const wgpu::RenderPassEncoder& pass);
 
 namespace detail {
+void flush_staging(wgpu::CommandEncoder& encoder, FramePacket& frame, const FrameOp& op);
 void encode_op(wgpu::CommandEncoder& encoder, FramePacket& frame, const FrameOp& op);
 }
 
