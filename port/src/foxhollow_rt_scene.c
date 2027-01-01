@@ -751,7 +751,8 @@ void fhRtBeginObjects(void)
         sReflectionsDrawn = 1;
     if (sReflectionsDrawn || sWaterDrawn || fhRtAmbient() || fhRtShadows() || sLightsPending || fhVkSceneForced())
         fhVkSceneBegin(Camera_GetViewMatrix(), Camera_GetProjectionMatrix(),
-                       sReflectionsDrawn || sWaterDrawn || fhAuditShading(), fhRtShadows() || sLightsPending);
+                       sReflectionsDrawn || sWaterDrawn || fhAuditShading(), fhRtShadows() || sLightsPending,
+                       fhRtEnclosed());
 }
 
 void fhRtEndObjects(void)

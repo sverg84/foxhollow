@@ -16,6 +16,8 @@ typedef struct FhRtView {
 } FhRtView;
 
 void fhRtSetSunDirection(float x, float y, float z, float elevation);
+void fhRtSetEnclosed(int enclosed);
+int fhRtEnclosed(void);
 void fhRtRenderSceneShadows(void);
 void fhRtBeginSky(void);
 void fhRtSetSkyTint(uint8_t red, uint8_t green, uint8_t blue, uint8_t alpha);

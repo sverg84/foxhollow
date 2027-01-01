@@ -32,6 +32,7 @@
 #define FH_RT_FADED_LIMIT 2
 #define FH_RT_EFFECT_MARGIN 40.0f
 #define FH_RT_ARWING_MODEL 1152
+#define FH_RT_GUT_CAVITY 481
 #define FH_RT_HULL_LIMIT 4
 #define FH_RT_HULL_REACH 400.0f
 
@@ -170,6 +171,8 @@ void fhRtMarkObject(const GameObject* obj)
     const ObjModelState* state = obj->anim.modelState;
     if (fhVkSceneActive() && fhRtIsArwing(obj))
         fhRtMarkModel(obj, FH_RT_CHILD_DEPTH - 1, fhVkSceneMarkHull);
+    if (fhVkSceneActive() && obj->anim.modelInstance->dllId == FH_RT_GUT_CAVITY)
+        fhRtMarkModel(obj, 0, fhVkSceneMarkRoom);
     if (fhVkSceneActive() && state != NULL && (state->flags & OBJ_MODEL_STATE_SHADOW_VISIBLE) != 0 &&
         (type == OBJ_SHADOW_TYPE_BIG_BOX || type == OBJ_SHADOW_TYPE_MODEL_GEOMETRIC || type == OBJ_SHADOW_TYPE_CRASH))
         fhRtMarkModel(obj, 0, fhVkSceneMarkCharacter);

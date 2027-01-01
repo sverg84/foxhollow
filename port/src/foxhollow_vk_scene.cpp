@@ -122,6 +122,7 @@ struct State {
   bool capturing = false;
   bool shading = false;
   bool normals = false;
+  bool enclosed = false;
   bool failed = false;
   uint64_t frame = 0;
   bool hidden = false;
@@ -152,6 +153,7 @@ struct State {
   std::unordered_set<const void*> characters;
   std::unordered_set<const void*> lamps;
   std::unordered_set<const void*> hulls;
+  std::unordered_set<const void*> rooms;
   std::unique_ptr<SceneBuilder> builder;
   std::unique_ptr<MaskPass> masks;
   std::unique_ptr<AuditPass> audit;
@@ -997,7 +999,8 @@ extern "C" int fhVkSceneActive(void) { return sScene.enabled && sScene.scene != 
 
 extern "C" int fhVkSceneForced(void) { return sScene.forced; }
 
-extern "C" void fhVkSceneBegin(const float* view, const float* projection, int shading, int normals) {
+extern "C" void fhVkSceneBegin(const float* view, const float* projection, int shading, int normals,
+                               int enclosed) {
   if (!sScene.enabled) {
     return;
   }
@@ -1013,8 +1016,10 @@ extern "C" void fhVkSceneBegin(const float* view, const float* projection, int s
   sScene.characters.clear();
   sScene.lamps.clear();
   sScene.hulls.clear();
+  sScene.rooms.clear();
   sScene.shading = shading != 0;
   sScene.normals = sScene.shading || normals != 0;
+  sScene.enclosed = enclosed != 0;
   sScene.lastFloors = std::exchange(sScene.floors, {});
   sScene.inverseView = invert(view);
   sScene.projection[0] = projection[0];
@@ -1041,6 +1046,12 @@ extern "C" void fhVkSceneEnd(void) {
     }
     if (sScene.lamps.contains(sScene.sources[i])) {
       sScene.scene->instances[i].mask = MaskObject;
+    }
+    if (sScene.enclosed && sScene.rooms.contains(sScene.sources[i])) {
+      sScene.scene->instances[i].mask = MaskTerrain;
+      for (auto& surface : sScene.scene->instances[i].surfaces) {
+        surface.flags |= SurfaceIndoor;
+      }
     }
     if (sScene.hulls.contains(sScene.sources[i])) {
       for (auto& surface : sScene.scene->instances[i].surfaces) {
@@ -1071,6 +1082,12 @@ extern "C" int fhVkSceneContains(const void* positions) {
 extern "C" void fhVkSceneMarkHull(const void* positions) {
   if (sScene.capturing && positions != nullptr) {
     sScene.hulls.insert(positions);
+  }
+}
+
+extern "C" void fhVkSceneMarkRoom(const void* positions) {
+  if (sScene.capturing && positions != nullptr) {
+    sScene.rooms.insert(positions);
   }
 }
 
@@ -1309,6 +1326,9 @@ extern "C" void fhVkSceneAddInstance(const void* key, float x, float y, float z)
     auto& surfaces = sScene.scene->instances.back().surfaces;
     for (size_t i = 0; i < surfaces.size(); ++i) {
       auto& surface = surfaces[i];
+      if (sScene.enclosed) {
+        surface.flags |= SurfaceIndoor;
+      }
       if (block.sources[i].animated != nullptr && sScene.animate != nullptr) {
         FhVkSurface layers{.blend = surface.blend};
         sScene.animate(block.sources[i].animated, &layers);

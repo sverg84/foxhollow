@@ -29,6 +29,7 @@ struct Toggle {
 std::array sToggles{Toggle{SDL_SCANCODE_F9, FH_SETTING_RT_SHADOWS}, Toggle{SDL_SCANCODE_F10, FH_SETTING_RT_LIGHTS}};
 std::array<float, 3> sSun{};
 float sSunElevation;
+bool sEnclosed = false;
 float sOutdoorFade = 1.f;
 float sSunShadowScale = 1.f;
 wgpu::TextureView sSkyDepth;
@@ -70,6 +71,10 @@ void fhRtSetSunDirection(float x, float y, float z, float elevation) {
   sSun = length > 0.f ? std::array{x / length, y / length, z / length} : std::array<float, 3>{};
   sSunElevation = elevation;
 }
+
+void fhRtSetEnclosed(int enclosed) { sEnclosed = enclosed != 0; }
+
+int fhRtEnclosed(void) { return sEnclosed; }
 
 int fhRtShadows(void) { return fhConfigRtShadows() != 0 && fhRtHardware() != 0 && sSunElevation > 0.f; }
 

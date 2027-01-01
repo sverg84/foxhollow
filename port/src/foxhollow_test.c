@@ -54,6 +54,7 @@ void sfaSrand(u32 seed);
 #define FH_TEST_LEG_LIMIT 16
 #define FH_TEST_PRESS_LIMIT 8
 #define FH_TEST_LANDED_ARWING 283
+#define FH_TEST_WORLD_MAP 466
 #define FH_TEST_BIT_LIMIT 4
 #define FH_TEST_FRAME_LIMIT 600
 #define FH_TEST_STICK_LIMIT 100.0f
@@ -193,9 +194,25 @@ static float sSamples[FH_TEST_SAMPLE_LIMIT];
 static int sSampleCount;
 static int sResizeFrame;
 
+static GameObject* find_object(int dll) {
+  int start = 0;
+  int count = 0;
+  GameObject** objects = ObjList_GetObjects(&start, &count);
+  int i;
+  for (i = 0; objects != NULL && i < count; i++) {
+    if (objects[i] != NULL && objects[i]->anim.modelInstance != NULL && objects[i]->anim.modelInstance->dllId == dll) {
+      return objects[i];
+    }
+  }
+  return NULL;
+}
+
 static GameObject* test_player(void) {
   GameObject* player = Obj_GetPlayerObject();
-  return player != NULL ? player : getArwing();
+  if (player == NULL) {
+    player = getArwing();
+  }
+  return player != NULL ? player : find_object(FH_TEST_WORLD_MAP);
 }
 
 static void test_fail(const char* reason) {
@@ -913,19 +930,12 @@ void fhTestApplyPad(signed char* x, signed char* y, unsigned short* buttons) {
 }
 
 static void launch_arwing(void) {
-  int start = 0;
-  int count = 0;
-  GameObject** objects = ObjList_GetObjects(&start, &count);
-  int i;
-  for (i = 0; objects != NULL && i < count; i++) {
-    GameObject* object = objects[i];
-    if (object != NULL && object->anim.modelInstance != NULL &&
-        object->anim.modelInstance->dllId == FH_TEST_LANDED_ARWING) {
-      landed_arwing_runTargetSequence(object);
-      return;
-    }
+  GameObject* arwing = find_object(FH_TEST_LANDED_ARWING);
+  if (arwing != NULL) {
+    landed_arwing_runTargetSequence(arwing);
+  } else {
+    test_fail("there is no landed Arwing");
   }
-  test_fail("there is no landed Arwing");
 }
 
 static int request_walk_frame(void) {
