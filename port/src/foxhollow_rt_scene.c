@@ -747,6 +747,8 @@ void fhRtBeginObjects(void)
         water.strength = fhConfigRtWaterRipples();
         fhVkSceneSetWater(&water);
     }
+    if (fhRtReflections() && fhRtHullInView())
+        sReflectionsDrawn = 1;
     if (sReflectionsDrawn || sWaterDrawn || fhRtAmbient() || fhRtShadows() || sLightsPending || fhVkSceneForced())
         fhVkSceneBegin(Camera_GetViewMatrix(), Camera_GetProjectionMatrix(),
                        sReflectionsDrawn || sWaterDrawn || fhAuditShading());

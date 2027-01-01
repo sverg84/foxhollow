@@ -31,6 +31,8 @@ struct GameObject;
 void fhRtBeginHiddenObjects(void);
 void fhRtHideObject(struct GameObject* obj);
 void fhRtMarkObject(const struct GameObject* obj);
+int fhRtDrawsEarly(const struct GameObject* obj);
+int fhRtHullInView(void);
 int fhRtIsTraced(const struct GameObject* obj);
 void fhRtObjectDrawn(const struct GameObject* obj, int drawn);
 void fhRtCaptureHiddenObjects(void);

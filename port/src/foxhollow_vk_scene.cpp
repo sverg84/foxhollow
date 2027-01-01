@@ -150,6 +150,7 @@ struct State {
   std::vector<const void*> sources;
   std::unordered_set<const void*> characters;
   std::unordered_set<const void*> lamps;
+  std::unordered_set<const void*> hulls;
   std::unique_ptr<SceneBuilder> builder;
   std::unique_ptr<MaskPass> masks;
   std::unique_ptr<AuditPass> audit;
@@ -216,9 +217,10 @@ std::array<float, 3> rotate(const Matrix& matrix, const std::array<float, 3>& p)
 
 uint32_t pack_normal(const std::array<float, 3>& n) {
   const float length = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+  const float divisor = std::max(length, 1.f);
   uint32_t out = 0;
   for (int axis = 0; axis < 3 && length > 1e-10f; ++axis) {
-    out |= (static_cast<uint32_t>(std::lround(n[axis] / length * 511.f)) & 1023u) << (axis * 10);
+    out |= (static_cast<uint32_t>(std::lround(n[axis] / divisor * 511.f)) & 1023u) << (axis * 10);
   }
   return out;
 }
@@ -1007,6 +1009,7 @@ extern "C" void fhVkSceneBegin(const float* view, const float* projection, int s
   sScene.sources.clear();
   sScene.characters.clear();
   sScene.lamps.clear();
+  sScene.hulls.clear();
   sScene.shading = shading != 0;
   sScene.lastFloors = std::exchange(sScene.floors, {});
   sScene.inverseView = invert(view);
@@ -1035,6 +1038,11 @@ extern "C" void fhVkSceneEnd(void) {
     if (sScene.lamps.contains(sScene.sources[i])) {
       sScene.scene->instances[i].mask = MaskObject;
     }
+    if (sScene.hulls.contains(sScene.sources[i])) {
+      for (auto& surface : sScene.scene->instances[i].surfaces) {
+        surface.flags |= SurfaceHull;
+      }
+    }
   }
   for (auto& instance : sScene.scene->instances) {
     for (auto& surface : instance.surfaces) {
@@ -1054,6 +1062,12 @@ extern "C" void fhVkSceneMarkCharacter(const void* positions) {
 
 extern "C" int fhVkSceneContains(const void* positions) {
   return positions != nullptr && std::ranges::find(sScene.sources, positions) != sScene.sources.end();
+}
+
+extern "C" void fhVkSceneMarkHull(const void* positions) {
+  if (sScene.capturing && positions != nullptr) {
+    sScene.hulls.insert(positions);
+  }
 }
 
 extern "C" void fhVkSceneMarkLamp(const void* positions) {

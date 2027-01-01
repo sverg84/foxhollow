@@ -8,6 +8,64 @@ layout(set = 0, binding = 7, rgba8) uniform writeonly image2D reflection;
 
 const float FLAT_SHARE = 0.25;
 const float FACING_SHARE = 0.04;
+const float HULL_SHARE = 0.2;
+const float HULL_SCALE = 0.5;
+const float HULL_LIFT = 0.05;
+const float HULL_REACH = 4.0;
+const int HULL_RAYS = 8;
+const float HULL_LINES = 960.0;
+const vec2 HULL_OFFSETS[HULL_RAYS] =
+    vec2[](vec2(-0.1875, -0.3125), vec2(0.1875, 0.4375), vec2(0.3125, 0.0625), vec2(-0.4375, -0.0625),
+           vec2(0.0625, -0.1875), vec2(-0.0625, 0.1875), vec2(-0.3125, 0.3125), vec2(0.4375, -0.4375));
+
+vec3 hull_normal(vec3 direction, vec3 face, vec3 rounded) {
+  const vec3 bounce = reflect(direction, rounded);
+  const float lift = dot(bounce, face);
+  return lift >= HULL_LIFT ? rounded : normalize(normalize(bounce + face * (HULL_LIFT - lift)) - direction);
+}
+
+vec4 trace_mirror(vec3 point, vec3 direction, vec3 normal, float seen, float depth) {
+  const Bounce bounce = trace_bounce(point, direction, normal, seen);
+  vec4 color = bounce.color;
+  if (bounce.hit.valid) {
+    color.rgb = mix(color.rgb, unpackUnorm4x8(params.fog_color).rgb, reflection_fog(bounce.hit.distance, seen, depth));
+  }
+  return blend_effects(color, point, bounce.direction, bounce.skip, bounce.hit.valid ? bounce.hit.distance : FAR, seen,
+                       depth, 0.0);
+}
+
+float grazing_share(vec3 direction, vec3 normal) {
+  return pow(1.0 - clamp(-dot(direction, normal), 0.0, 1.0), 5.0);
+}
+
+vec4 reflect_hull(vec3 eye, vec3 direction, Material hit, float seen, float depth) {
+  const vec3 normal = hull_normal(direction, hit.normal, hit.rounded);
+  const vec4 color = trace_mirror(eye + direction * hit.distance, direction, normal, seen, depth);
+  const float share = mix(HULL_SHARE, HULL_SHARE + (1.0 - HULL_SHARE) * grazing_share(direction, normal), params.fresnel);
+  const float part = color.a * clamp(share * params.intensity * HULL_SCALE, 0.0, 1.0) * (1.0 - fog(depth));
+  return vec4(color.rgb * part, part);
+}
+
+vec4 smooth_hull(vec3 eye, ivec2 pixel, ivec2 size, vec3 direction, Material center, float seen, float depth) {
+  const vec3 ray = view_ray(pixel, size);
+  const vec3 across = view_ray(pixel + ivec2(1, 0), size) - ray;
+  const vec3 down = view_ray(pixel + ivec2(0, 1), size) - ray;
+  vec4 total = vec4(0.0);
+  float count = 0.0;
+  const float scale = HULL_LINES / float(size.y);
+  const int rays = clamp(int(ceil(float(HULL_RAYS) * scale * scale)), 2, HULL_RAYS);
+  for (int i = 0; i < rays; ++i) {
+    const vec3 near = normalize(to_scene(vec4(ray + across * HULL_OFFSETS[i].x + down * HULL_OFFSETS[i].y, 0.0)));
+    const Material hit = trace_material(eye, near, max(seen - HULL_REACH, 0.0), seen + HULL_REACH, false, mat3(1.0));
+    if (hit.valid && (hit.flags & FLAG_HULL) != 0u) {
+      total += reflect_hull(eye, near, hit, seen, depth);
+      count += 1.0;
+    }
+  }
+  const vec4 color = count > 0.0 ? total / count : reflect_hull(eye, direction, center, seen, depth);
+  const float share = sqrt(color.a);
+  return vec4(color.rgb / max(share, 1e-3), share);
+}
 
 vec4 reflect_scene(ivec2 pixel, ivec2 size) {
   const vec3 eye = to_scene(vec4(0.0, 0.0, 0.0, 1.0));
@@ -25,19 +83,14 @@ vec4 reflect_scene(ivec2 pixel, ivec2 size) {
   }
   const float seen = length(center.xyz);
   const Material floor_hit = find_floor(eye, direction, seen, center.z);
-  if (!floor_hit.valid || (floor_hit.flags & FLAG_REFLECTIVE) == 0u) {
+  if (!floor_hit.valid || (floor_hit.flags & (FLAG_REFLECTIVE | FLAG_HULL)) == 0u) {
     return vec4(0.0);
   }
-  const vec3 point = eye + direction * floor_hit.distance;
-  const Bounce bounce = trace_bounce(point, direction, floor_hit.normal, seen);
-  vec4 color = bounce.color;
-  if (bounce.hit.valid) {
-    color.rgb = mix(color.rgb, unpackUnorm4x8(params.fog_color).rgb, reflection_fog(bounce.hit.distance, seen, -center.z));
+  if ((floor_hit.flags & FLAG_HULL) != 0u) {
+    return smooth_hull(eye, pixel, size, direction, floor_hit, seen, -center.z);
   }
-  color = blend_effects(color, point, bounce.direction, bounce.skip, bounce.hit.valid ? bounce.hit.distance : FAR, seen,
-                        -center.z, 0.0);
-  const float grazing = pow(1.0 - clamp(-dot(direction, floor_hit.normal), 0.0, 1.0), 5.0);
-  const float share = mix(FLAT_SHARE, FACING_SHARE + (1.0 - FACING_SHARE) * grazing, params.fresnel);
+  const vec4 color = trace_mirror(eye + direction * floor_hit.distance, direction, floor_hit.normal, seen, -center.z);
+  const float share = mix(FLAT_SHARE, FACING_SHARE + (1.0 - FACING_SHARE) * grazing_share(direction, floor_hit.normal), params.fresnel);
   return vec4(color.rgb, color.a * clamp(share * params.intensity, 0.0, 1.0) * (1.0 - fog(-center.z)));
 }
 

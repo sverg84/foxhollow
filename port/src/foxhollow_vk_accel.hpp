@@ -29,6 +29,7 @@ inline constexpr uint32_t SurfaceLamplit = 128;
 inline constexpr uint32_t SurfaceWrapShift = 8;
 inline constexpr uint32_t SurfaceLayerWrapShift = 12;
 inline constexpr uint32_t SurfaceLitShift = 16;
+inline constexpr uint32_t SurfaceHull = 1u << 19;
 inline constexpr uint32_t LitObject = 4;
 inline constexpr uint32_t BlendAdd = 4;
 inline constexpr uint32_t BlendMultiply = 6;

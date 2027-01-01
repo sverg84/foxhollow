@@ -31,6 +31,9 @@
 #define FH_RT_BOUNDS_MARGIN 1.25f
 #define FH_RT_FADED_LIMIT 2
 #define FH_RT_EFFECT_MARGIN 40.0f
+#define FH_RT_ARWING_MODEL 1152
+#define FH_RT_HULL_LIMIT 4
+#define FH_RT_HULL_REACH 400.0f
 
 extern f32 playerMapOffsetX;
 extern f32 playerMapOffsetZ;
@@ -60,6 +63,8 @@ static int sSavedCount;
 static GameObject* sHidden[FH_RT_HIDDEN_LIMIT];
 static int sHiddenCount;
 static GameObject* sFaded[FH_RT_FADED_LIMIT];
+static f32 sHulls[FH_RT_HULL_LIMIT][3];
+static int sHullCount;
 
 static FhRtKnownObject* fhRtFindKnown(const GameObject* obj, int add)
 {
@@ -93,10 +98,59 @@ static void fhRtMarkModel(const GameObject* obj, int depth, void (*mark)(const v
     }
 }
 
+static int fhRtIsArwing(const GameObject* obj)
+{
+    const ObjModelInstance* def = obj->anim.modelInstance;
+    return def->modelCount > 0 && def->modelFileIds != NULL && def->modelFileIds[0] == FH_RT_ARWING_MODEL;
+}
+
+int fhRtDrawsEarly(const GameObject* obj)
+{
+    if (!fhRtIsArwing(obj) || !(fhRtShadows() || fhRtLights() || fhRtAmbient() || fhRtReflections() || fhRtWater()))
+        return 0;
+    if (sHullCount < FH_RT_HULL_LIMIT)
+    {
+        sHulls[sHullCount][0] = obj->anim.worldPosX - playerMapOffsetX;
+        sHulls[sHullCount][1] = obj->anim.worldPosY;
+        sHulls[sHullCount][2] = obj->anim.worldPosZ - playerMapOffsetZ;
+        sHullCount++;
+    }
+    return 1;
+}
+
+int fhRtHullInView(void)
+{
+    return sHullCount != 0;
+}
+
+static int fhRtSphereReachesHull(f32 x, f32 y, f32 z, f32 radius)
+{
+    int i;
+    for (i = 0; i < sHullCount; i++)
+    {
+        const f32 dx = sHulls[i][0] - x;
+        const f32 dy = sHulls[i][1] - y;
+        const f32 dz = sHulls[i][2] - z;
+        const f32 reach = FH_RT_HULL_REACH + radius;
+        if (dx * dx + dy * dy + dz * dz < reach * reach)
+            return 1;
+    }
+    return 0;
+}
+
+static int fhRtReachesHull(const GameObject* obj, f32 margin)
+{
+    return fhRtReflectionsDrawn() &&
+           fhRtSphereReachesHull(obj->anim.worldPosX - playerMapOffsetX, obj->anim.worldPosY,
+                                 obj->anim.worldPosZ - playerMapOffsetZ, fhRtObjectRadius(obj) + margin);
+}
+
 void fhRtMarkObject(const GameObject* obj)
 {
     const s16 type = obj->anim.modelInstance->shadowType;
     const ObjModelState* state = obj->anim.modelState;
+    if (fhVkSceneActive() && fhRtIsArwing(obj))
+        fhRtMarkModel(obj, FH_RT_CHILD_DEPTH - 1, fhVkSceneMarkHull);
     if (fhVkSceneActive() && state != NULL && (state->flags & OBJ_MODEL_STATE_SHADOW_VISIBLE) != 0 &&
         (type == OBJ_SHADOW_TYPE_BIG_BOX || type == OBJ_SHADOW_TYPE_MODEL_GEOMETRIC || type == OBJ_SHADOW_TYPE_CRASH))
         fhRtMarkModel(obj, 0, fhVkSceneMarkCharacter);
@@ -148,7 +202,7 @@ static int fhRtCanCapture(const GameObject* obj)
     const ObjModel* model;
     const int faded = fhRtIsFaded(obj);
     if ((obj->anim.renderAlpha != 0xff && !faded) || obj->ownerObj != NULL || (obj->objectFlags & OBJECT_OBJFLAG_FREED) != 0 ||
-        (obj->anim.flags & (OBJANIM_FLAG_HIDDEN | 0x80)) != 0 ||
+        (obj->anim.flags & (OBJANIM_FLAG_HIDDEN | (fhRtIsArwing(obj) ? 0 : 0x80))) != 0 ||
         (parent != NULL && (parent->anim.flags & OBJANIM_FLAG_HIDDEN) != 0))
         return 0;
     if ((obj->anim.modelInstance->flags &
@@ -209,7 +263,8 @@ int fhRtReflectsSphere(f32 x, f32 y, f32 z, f32 radius)
 {
     f32 low;
     f32 high;
-    return fhVkSceneFloors(&low, &high) && fhRtSphereReachesReflection(x, y, z, radius, low, high);
+    return (fhRtReflectionsDrawn() && fhRtSphereReachesHull(x, y, z, radius)) ||
+           (fhVkSceneFloors(&low, &high) && fhRtSphereReachesReflection(x, y, z, radius, low, high));
 }
 
 int fhRtReflectsObject(const GameObject* obj)
@@ -217,7 +272,8 @@ int fhRtReflectsObject(const GameObject* obj)
     f32 low;
     f32 high;
     return (fhRtReflectionsDrawn() || fhRtWaterDrawn()) && (obj->anim.flags & OBJANIM_FLAG_HIDDEN) == 0 &&
-           fhVkSceneFloors(&low, &high) && fhRtReachesReflection(obj, low, high, FH_RT_EFFECT_MARGIN);
+           (fhRtReachesHull(obj, FH_RT_EFFECT_MARGIN) ||
+            (fhVkSceneFloors(&low, &high) && fhRtReachesReflection(obj, low, high, FH_RT_EFFECT_MARGIN)));
 }
 
 static int fhRtReachesLight(const GameObject* obj)
@@ -293,6 +349,7 @@ static int fhRtIsListed(const GameObject* obj)
 void fhRtBeginHiddenObjects(void)
 {
     sHiddenCount = 0;
+    sHullCount = 0;
 }
 
 void fhRtHideObject(GameObject* obj)
@@ -342,6 +399,7 @@ void fhRtCaptureHiddenObjects(void)
     f32 low;
     f32 high;
     const int reflections = (fhRtReflectionsDrawn() || fhRtWaterDrawn()) && fhVkSceneFloors(&low, &high);
+    const int hulls = fhRtReflectionsDrawn() && sHullCount != 0;
     int visible;
     int lights;
     int i;
@@ -356,7 +414,7 @@ void fhRtCaptureHiddenObjects(void)
             length = FH_RT_SHADOW_LIMIT;
     }
     visible = length > 0.0f || margin > 0.0f;
-    if (!visible && !reflections && lights == 0)
+    if (!visible && !reflections && !hulls && lights == 0)
         return;
     fhRtFindFaded();
     fhVkSceneHidden(1);
@@ -367,7 +425,8 @@ void fhRtCaptureHiddenObjects(void)
         GameObject* obj = sHidden[i];
         if (!fhRtIsListed(obj) || !fhRtCanCapture(obj) ||
             !fhAuditAllObjects() && !fhRtIsFaded(obj) && (!(visible && fhRtReachesView(obj, sun, length, margin)) &&
-             !(reflections && fhRtReachesReflection(obj, low, high, 0.0f)) && !(lights != 0 && fhRtReachesLight(obj))))
+             !(reflections && fhRtReachesReflection(obj, low, high, 0.0f)) &&
+             !(hulls && fhRtReachesHull(obj, 0.0f)) && !(lights != 0 && fhRtReachesLight(obj))))
             continue;
         if (fhRtSaveObject(obj, 0))
         {

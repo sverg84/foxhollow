@@ -55,6 +55,7 @@ const uint FLAG_REFLECTIVE = 8;
 const uint FLAG_UNREADABLE = 32;
 const uint FLAG_CLOUDED = 64;
 const uint FLAG_LAMPLIT = 128;
+const uint FLAG_HULL = 1 << 19;
 const uint LAYER_WRAP_SHIFT = 12;
 const uint BLEND_ADD = 4;
 const uint BLEND_MULTIPLY = 6;
@@ -80,6 +81,7 @@ struct Material {
   float distance;
   uint flags;
   vec3 normal;
+  vec3 rounded;
   vec3 color;
 #ifdef AUDIT
   vec3 position;
@@ -94,10 +96,10 @@ struct Material {
 };
 
 #ifdef AUDIT
-const Material NO_MATERIAL = Material(false, 0.0, 0u, vec3(0.0), vec3(0.0), vec3(0.0), 0u, false, false, vec2(0.0),
+const Material NO_MATERIAL = Material(false, 0.0, 0u, vec3(0.0), vec3(0.0), vec3(0.0), vec3(0.0), 0u, false, false, vec2(0.0),
                                       vec4(1.0), vec4(1.0), vec3(0.0));
 #else
-const Material NO_MATERIAL = Material(false, 0.0, 0u, vec3(0.0), vec3(0.0));
+const Material NO_MATERIAL = Material(false, 0.0, 0u, vec3(0.0), vec3(0.0), vec3(0.0));
 #endif
 
 #ifdef AUDIT
@@ -135,12 +137,34 @@ vec3 light_point(Lighting lighting, uint first, uint count, bool diffuse, vec3 p
   return total;
 }
 
-vec3 round_normal(vec3 normal, mat3 viewer) {
-  const vec2 seen = (normal * viewer).xy;
-  return normalize(viewer * vec3(seen, sqrt(max(1.0 - dot(seen, seen), 0.0))));
+const float BALL_CELL = 2.0 / 15.0;
+const float BALL_DEPTH = -2.0;
+
+struct Ball {
+  vec2 seen;
+  mat3 positions;
+  mat3 normals;
+  vec3 shares;
+};
+
+Ball find_ball(vec3 normal, mat3 viewer) {
+  Ball ball;
+  ball.seen = (normal * viewer).xy;
+  const vec2 at = (clamp(ball.seen, vec2(-1.0), vec2(1.0)) + 1.0) / BALL_CELL;
+  const vec2 cell = min(floor(at), vec2(15.0));
+  const vec2 part = at - cell;
+  const bool far = part.x + part.y > 1.0;
+  const vec2 corners[3] = vec2[](far ? vec2(1.0) : vec2(0.0), vec2(1.0, 0.0), vec2(0.0, 1.0));
+  ball.shares = far ? vec3(part.x + part.y - 1.0, 1.0 - part.y, 1.0 - part.x) : vec3(1.0 - part.x - part.y, part);
+  for (int i = 0; i < 3; ++i) {
+    const vec2 flat_part = (cell + corners[i]) * BALL_CELL - 1.0;
+    ball.positions[i] = viewer * vec3(flat_part, BALL_DEPTH);
+    ball.normals[i] = normalize(viewer * vec3(flat_part, sqrt(max(1.0 - dot(flat_part, flat_part), 0.0))));
+  }
+  return ball;
 }
 
-vec3 light_object(Lighting lighting, mat3 positions, mat3 normals, vec3 shares, vec3 rounded) {
+vec3 light_object(Lighting lighting, mat3 positions, mat3 normals, vec3 shares, Ball ball) {
   vec3 color = vec3(0.0);
   if (any(greaterThan(lighting.vertex_material, vec3(0.0)))) {
     for (int i = 0; i < 3; ++i) {
@@ -150,31 +174,37 @@ vec3 light_object(Lighting lighting, mat3 positions, mat3 normals, vec3 shares, 
     }
   }
   if (any(greaterThan(lighting.pixel_material, vec3(0.0)))) {
-    const vec3 light = light_point(lighting, lighting.vertex_count, lighting.pixel_count,
-                                   (lighting.kind & LIGHTING_PIXEL_DIFFUSE) != 0u, vec3(0.0), rounded);
-    color += lighting.pixel_material * min(lighting.pixel_ambient + light, vec3(1.0));
+    for (int i = 0; i < 3; ++i) {
+      const vec3 light = light_point(lighting, lighting.vertex_count, lighting.pixel_count,
+                                     (lighting.kind & LIGHTING_PIXEL_DIFFUSE) != 0u, ball.positions[i], ball.normals[i]);
+      color += lighting.pixel_material * min(lighting.pixel_ambient + light, vec3(1.0)) * ball.shares[i];
+    }
   }
   return min(color, vec3(1.0));
 }
 
-float light_shine(Lighting lighting, uint image, vec3 normal, mat3 viewer) {
-  const vec3 seen = normal * viewer;
+float light_shine(Lighting lighting, uint image, Ball ball, mat3 viewer) {
   const vec4 base = image == NO_TEXTURE ? vec4(0.0)
-                                        : read_image(image, lighting.shine_wrap, vec2(0.5) + vec2(0.5, -0.5) * seen.xy);
+                                        : read_image(image, lighting.shine_wrap, vec2(0.5) + vec2(0.5, -0.5) * ball.seen);
   const uint first = lighting.vertex_count + lighting.pixel_count;
   float total = base[lighting.shine_channel];
   for (uint i = first; i < first + lighting.shine_count; ++i) {
     const SurfaceLight light = lighting.lights[i];
     const vec3 direction = normalize(light.position);
-    const float facing = dot(normal, direction);
-    if (facing <= 0.0) {
-      continue;
+    const vec3 middle = normalize(direction + viewer[2]);
+    vec2 parts = vec2(0.0);
+    for (int corner = 0; corner < 3; ++corner) {
+      const float facing = dot(ball.normals[corner], direction);
+      if (facing <= 0.0) {
+        continue;
+      }
+      const float gloss = max(dot(ball.normals[corner], middle), 0.0);
+      const vec3 powers = vec3(1.0, gloss, gloss * gloss);
+      const float fade = dot(light.fade, powers);
+      const float strength = fade > 1e-8 ? max(dot(light.angle, powers) / fade, 0.0) : 0.0;
+      parts += min(vec2(strength, facing) * light.direction.xy, vec2(1.0)) * ball.shares[corner];
     }
-    const float gloss = max(dot(normal, normalize(direction + viewer[2])), 0.0);
-    const vec3 powers = vec3(1.0, gloss, gloss * gloss);
-    const float fade = dot(light.fade, powers);
-    const float strength = fade > 1e-8 ? max(dot(light.angle, powers) / fade, 0.0) : 0.0;
-    total += min(strength * light.direction.x, 1.0) * min(facing * light.direction.y, 1.0);
+    total += parts.x * parts.y;
   }
   return min(min(total, 1.0) + base.g * lighting.shine_alpha, 1.0);
 }
@@ -241,7 +271,7 @@ Material trace_material(vec3 origin, vec3 direction, float near, float far, bool
   material.valid = true;
   material.distance = rayQueryGetIntersectionTEXT(query, true);
   material.flags = geometry.flags;
-  if (!colored && (geometry.flags & FLAG_REFLECTIVE) == 0u) {
+  if (!colored && (geometry.flags & (FLAG_REFLECTIVE | FLAG_HULL)) == 0u) {
     return material;
   }
   const int triangle = rayQueryGetIntersectionPrimitiveIndexEXT(query, true);
@@ -251,10 +281,19 @@ Material trace_material(vec3 origin, vec3 direction, float near, float far, bool
   const vec3 face = cross(geometry.positions.values[corners.y] - a, geometry.positions.values[corners.z] - a);
   const vec3 normal = face * mat3(rayQueryGetIntersectionWorldToObjectEXT(query, true));
   material.normal = normalize(faceforward(normal, direction, normal));
+  material.rounded = material.normal;
+  const vec2 weights = rayQueryGetIntersectionBarycentricsEXT(query, true);
   if (!colored) {
+    if ((geometry.flags & FLAG_HULL) != 0u && any(notEqual(geometry.normals, uvec2(0u)))) {
+      Normals normals = Normals(geometry.normals);
+      const vec3 smoothed = read_normal(normals.values[corners.x]) * (1.0 - weights.x - weights.y) +
+                            read_normal(normals.values[corners.y]) * weights.x +
+                            read_normal(normals.values[corners.z]) * weights.y;
+      const vec3 turned = mat3(rayQueryGetIntersectionObjectToWorldEXT(query, true)) * smoothed;
+      material.rounded = dot(turned, turned) > 1e-8 ? normalize(turned) : material.normal;
+    }
     return material;
   }
-  const vec2 weights = rayQueryGetIntersectionBarycentricsEXT(query, true);
   const vec3 shares = vec3(1.0 - weights.x - weights.y, weights);
   const bool lighted = (params.shading & SHADE_LIGHT) != 0u;
   vec4 tint = vec4(1.0);
@@ -274,18 +313,23 @@ Material trace_material(vec3 origin, vec3 direction, float near, float far, bool
     const mat4x3 placement = rayQueryGetIntersectionObjectToWorldEXT(query, true);
     mat3 positions = mat3(material.normal, material.normal, material.normal);
     mat3 normals = positions;
+    vec3 lengths = vec3(1.0);
     const bool smooth_normals = any(notEqual(geometry.normals, uvec2(0u)));
     for (int i = 0; i < 3; ++i) {
       positions[i] = placement * vec4(geometry.positions.values[corners[i]], 1.0);
       if (smooth_normals) {
         const uint stored = Normals(geometry.normals).values[corners[i]];
-        normals[i] = stored != 0u ? normalize(mat3(placement) * read_normal(stored)) : normals[i];
+        if (stored != 0u) {
+          const vec3 kept = read_normal(stored);
+          normals[i] = normalize(mat3(placement) * kept);
+          lengths[i] = min(length(kept), 1.0);
+        }
       }
     }
-    const vec3 rounded = round_normal(normals * shares, viewer);
-    light = tint.rgb * light_object(lighting, positions, normals, shares, rounded);
+    const Ball ball = find_ball(normals * (shares * lengths), viewer);
+    light = tint.rgb * light_object(lighting, positions, normals, shares, ball);
     if (geometry.shine_texture != NO_TEXTURE || lighting.shine_count != 0u) {
-      shine = light_shine(lighting, geometry.shine_texture, rounded, viewer);
+      shine = light_shine(lighting, geometry.shine_texture, ball, viewer);
     }
   }
   vec4 base = vec4(vec3((geometry.flags & FLAG_UNREADABLE) != 0u ? UNREADABLE_COLOR : 1.0), 1.0);

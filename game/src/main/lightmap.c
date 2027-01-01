@@ -381,13 +381,14 @@ void getVisibleObjects(s8* opacity) {
                     }
                 }
                 if (gVisibleObjectSortKeyCount < 1000) {
+                    const int early = fhRtDrawsEarly(o);
                     key = 0;
                     model = Obj_GetActiveModel(o);
-                    if (o->anim.renderAlpha == 0xff && (o->anim.flags & 0x80) == 0 &&
+                    if (o->anim.renderAlpha == 0xff && ((o->anim.flags & 0x80) == 0 || early) &&
                         ((tf = o->anim.modelInstance->flags) & OBJDEF_FLAG_FORCE_ALPHA_SORT) == 0 &&
                         model->renderAttachment == NULL) {
                         key |= 0x80000000;
-                        sortDepth = 1000 - (depthInt & 0xffff);
+                        sortDepth = early ? 0 : 1000 - (depthInt & 0xffff);
                         if ((tf & OBJDEF_FLAG_RUNTIME_BATCHABLE) != 0 &&
                             (o->colorFadeFlags & OBJ_COLOR_FADE_FLAG_ACTIVE) == 0) {
                             key |= 0x40000000LL;
