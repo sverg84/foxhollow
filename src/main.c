@@ -19,6 +19,7 @@
 
 int gameMain(int argc, char** argv);
 void foxhollowFramePumpInit(void);
+void fhSwapEffectTables(void);
 
 typedef struct FoxhollowDiscMapping {
   char gameName[4];
@@ -166,6 +167,7 @@ int main(int argc, char* argv[]) {
   fprintf(stdout, "foxhollow: using %s disc with the GSAE01 asset mapping and USA 1.%d code\n", mapping->label,
           revision);
 
+  fhSwapEffectTables();
   fhModsInit(argc, argv, info.userPath);
 
   if (!fhSplashRun()) {

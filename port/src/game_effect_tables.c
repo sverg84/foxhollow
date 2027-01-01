@@ -1,0 +1,108 @@
+#include "foxhollow_compat.h"
+
+#include <dolphin/types.h>
+
+extern u8 gDll59EffectResourceData[0x130];
+extern u8 gStaffCollisionDefaultColorData[0x8];
+extern u8 gStaffCollisionDefaultIndices[0x8];
+extern u8 gStaffCollisionAlternateIndices[0x8];
+extern u8 gStaffCollisionEffectResourceData[0x64];
+extern u8 gDll5BZeroIndices[0x4];
+extern u8 gDll5BQuadIndices[0x8];
+extern u8 gDll5BEffectResourceData[0x50];
+extern u8 gDll5CEffectResourceData[0x1EC];
+extern u8 gDll5DEffectResourceData[0x1EC];
+extern u8 gDll5ESequenceResourceData[0x2EC];
+extern u8 gDll7BEffectResourceData[0x134];
+extern u8 gFoodbagEffectResourceTable[0x208];
+extern u8 gDll7DEffectResourceData[0x208];
+extern u8 gDll7EEffectResourceData[0xAC];
+extern u8 gDll7FEffectResourceData[0x11C];
+extern u8 gDll80EffectResourceData[0xC0];
+extern u8 gDll81EffectResourceData[0x208];
+extern u8 gDll82EffectResourceData[0x208];
+extern u8 gDll83EffectResourceData[0x2EC];
+extern u8 gDll84EffectResourceData[0x2DC];
+extern u8 gDll85EffectResourceData[0x58];
+extern u8 gDll87ZeroIndexData[0x8];
+extern u8 gDll87EffectResourceData[0x1D0];
+extern u8 gDll88EffectResourceData[0x200];
+extern u8 gDll89ZeroIndexData[0x8];
+extern u8 gDll89EffectResourceData[0x1D0];
+extern u8 gDll8AEffectResourceData[0xB8];
+extern u8 gDll8BEffectResourceData[0x208];
+extern u8 gDll8CEffectResourceData[0x1EC];
+extern u8 gDll8DEffectResourceData[0xC0];
+extern u8 gDll8EEffectSpawnResource[0x8];
+extern u8 gDll8EEffectTexture[0x8];
+extern u8 gDll8EEffectVtxColorTable[0x20];
+extern u8 gDll90EffectResourceData[0x1A4];
+extern u8 gDll91EffectResourceData[0x1A4];
+extern u8 gDll9FEffectResourceData[0x208];
+extern u8 gDllA0EffectResourceData[0x208];
+extern u8 gDllA1EffectResourceData[0x208];
+extern u8 gDllA2EffectResourceData[0x208];
+extern u8 gDllA5EffectResourceData[0x88];
+extern u8 gDllA6EffectResourceData[0x20];
+extern u8 gDllA6TriangleIndices[0x8];
+extern u8 gDllA6VertexIndices[0x8];
+extern u8 gDllA7EffectResourceData[0x88];
+extern u8 gDllA8EffectResourceData[0x120];
+extern u8 gDllA9EffectResourceData[0x120];
+extern u8 gDllAASequenceResourceData[0x1EC];
+extern u16 gDll6AEffectResourceData[0xBE];
+
+#define SWAP_HALVES(table) fhSwapU16Array(table, sizeof(table) / sizeof(u16))
+
+void fhSwapEffectTables(void) {
+  SWAP_HALVES(gDll59EffectResourceData);
+  SWAP_HALVES(gStaffCollisionDefaultColorData);
+  SWAP_HALVES(gStaffCollisionDefaultIndices);
+  SWAP_HALVES(gStaffCollisionAlternateIndices);
+  SWAP_HALVES(gStaffCollisionEffectResourceData);
+  SWAP_HALVES(gDll5BZeroIndices);
+  SWAP_HALVES(gDll5BQuadIndices);
+  SWAP_HALVES(gDll5BEffectResourceData);
+  SWAP_HALVES(gDll5CEffectResourceData);
+  SWAP_HALVES(gDll5DEffectResourceData);
+  SWAP_HALVES(gDll5ESequenceResourceData);
+  SWAP_HALVES(gDll7BEffectResourceData);
+  SWAP_HALVES(gFoodbagEffectResourceTable);
+  SWAP_HALVES(gDll7DEffectResourceData);
+  SWAP_HALVES(gDll7EEffectResourceData);
+  SWAP_HALVES(gDll7FEffectResourceData);
+  SWAP_HALVES(gDll80EffectResourceData);
+  SWAP_HALVES(gDll81EffectResourceData);
+  SWAP_HALVES(gDll82EffectResourceData);
+  fhSwapU16Array(gDll83EffectResourceData, 0x2DC / sizeof(u16));
+  fhSwapU32Array(gDll83EffectResourceData + 0x2DC, 4);
+  SWAP_HALVES(gDll84EffectResourceData);
+  SWAP_HALVES(gDll85EffectResourceData);
+  SWAP_HALVES(gDll87ZeroIndexData);
+  SWAP_HALVES(gDll87EffectResourceData);
+  SWAP_HALVES(gDll88EffectResourceData);
+  SWAP_HALVES(gDll89ZeroIndexData);
+  SWAP_HALVES(gDll89EffectResourceData);
+  SWAP_HALVES(gDll8AEffectResourceData);
+  SWAP_HALVES(gDll8BEffectResourceData);
+  SWAP_HALVES(gDll8CEffectResourceData);
+  SWAP_HALVES(gDll8DEffectResourceData);
+  SWAP_HALVES(gDll8EEffectSpawnResource);
+  SWAP_HALVES(gDll8EEffectTexture);
+  SWAP_HALVES(gDll8EEffectVtxColorTable);
+  SWAP_HALVES(gDll90EffectResourceData);
+  SWAP_HALVES(gDll91EffectResourceData);
+  SWAP_HALVES(gDll9FEffectResourceData);
+  SWAP_HALVES(gDllA0EffectResourceData);
+  SWAP_HALVES(gDllA1EffectResourceData);
+  SWAP_HALVES(gDllA2EffectResourceData);
+  SWAP_HALVES(gDllA5EffectResourceData);
+  SWAP_HALVES(gDllA6EffectResourceData);
+  SWAP_HALVES(gDllA6TriangleIndices);
+  SWAP_HALVES(gDllA6VertexIndices);
+  SWAP_HALVES(gDllA7EffectResourceData);
+  SWAP_HALVES(gDllA8EffectResourceData);
+  SWAP_HALVES(gDllA9EffectResourceData);
+  SWAP_HALVES(gDllAASequenceResourceData);
+  fhSwapU16Array(&gDll6AEffectResourceData[0x170 / sizeof(u16)], 6);
+}

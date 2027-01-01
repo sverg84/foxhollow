@@ -147,12 +147,12 @@ void dll_0B_spawnSequence(void* sourceObject, const void* vertexData, int vertex
 
 void dll_0B_setSequenceParams(void* params)
 {
-    u8* source = params;
+    s16* source = params;
     int i;
 
     for (i = 0; i < PARTFX_STAGE_COUNT; i++)
     {
-        gModgfxSpawnContext.sequenceParams[i] = fhReadBES16(source + i * sizeof(s16));
+        gModgfxSpawnContext.sequenceParams[i] = source[i];
     }
 }
 
@@ -1599,9 +1599,9 @@ s16 dll_0B_spawnEffect(ModgfxSpawnContext* context, int unused, int vertexCount,
                 {
                     bias = context->drawGroupStride;
                 }
-                dstc[1] = fhReadBES16(&sd[0]) - bias;
-                dstc[2] = fhReadBES16(&sd[1]) - bias;
-                dstc[3] = fhReadBES16(&sd[2]) - bias;
+                dstc[1] = sd[0] - bias;
+                dstc[2] = sd[1] - bias;
+                dstc[3] = sd[2] - bias;
                 dstc += 0x10;
                 sd += 3;
             }
@@ -1632,17 +1632,17 @@ s16 dll_0B_spawnEffect(ModgfxSpawnContext* context, int unused, int vertexCount,
             sb = vertexData;
             for (j = 0; j < vertexCount; j++)
             {
-                *(s16*)(dstv + 0) = fhReadBES16(&sb[0]);
-                *(s16*)(dstv + 2) = fhReadBES16(&sb[1]);
-                *(s16*)(dstv + 4) = fhReadBES16(&sb[2]);
+                *(s16*)(dstv + 0) = sb[0];
+                *(s16*)(dstv + 2) = sb[1];
+                *(s16*)(dstv + 4) = sb[2];
                 if (arr[slot]->textureResource != NULL)
                 {
                     *(s16*)(dstv + 8) =
                         128.0f *
-                        ((f32)fhReadBES16(&sb[3]) / (f32)((Texture*)arr[slot]->textureResource)->width);
+                        ((f32)sb[3] / (f32)((Texture*)arr[slot]->textureResource)->width);
                     *(s16*)(dstv + 0xa) =
                         128.0f *
-                        ((f32)fhReadBES16(&sb[4]) / (f32)((Texture*)arr[slot]->textureResource)->height);
+                        ((f32)sb[4] / (f32)((Texture*)arr[slot]->textureResource)->height);
                 }
                 dstv[0xc] = 0xff;
                 dstv[0xd] = 0xff;
@@ -1698,7 +1698,7 @@ s16 dll_0B_spawnEffect(ModgfxSpawnContext* context, int unused, int vertexCount,
                 dst += emitter->flags * 2;
                 for (k = 0; k < emitter->flags; k++)
                 {
-                    ((s16*)emitter->tex)[k] = fhReadBES16(&((s16*)pending->tex)[k]);
+                    ((s16*)emitter->tex)[k] = ((s16*)pending->tex)[k];
                 }
             }
             emitter->x = pending->x;

@@ -57,7 +57,7 @@ void dll_8A_spawnEffect(GameObject* sourceObj, int variant, PartFxSpawnParams* s
     packet.context.flags = 0x2000492;
     packet.context.commandCount = 1;
     for (s32 paramIndex = 0; paramIndex < ARRAY_COUNT(packet.context.sequenceParams); paramIndex++) {
-        packet.context.sequenceParams[paramIndex] = fhReadBES16(&resource->sequenceParams[paramIndex]);
+        packet.context.sequenceParams[paramIndex] = resource->sequenceParams[paramIndex];
     }
     packet.context.commands = packet.entries;
     packet.context.flags |= spawnFlags;
