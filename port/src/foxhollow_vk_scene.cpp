@@ -1299,7 +1299,7 @@ extern "C" void fhVkSceneEnd(void) {
   }
   for (auto& instance : sScene.scene->instances) {
     for (auto& surface : instance.surfaces) {
-      surface.flags |= LitObject << SurfaceLitShift;
+      surface.flags |= (instance.mask == MaskGlow ? LitNone : LitObject) << SurfaceLitShift;
     }
   }
   std::erase_if(sScene.tracked,

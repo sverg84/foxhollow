@@ -73,7 +73,7 @@ vec4 reflect_scene(ivec2 pixel, ivec2 size) {
   if ((params.shading & SHADE_DIRECT) != 0u) {
     const vec3 forward = -to_scene(vec4(0.0, 0.0, 1.0, 0.0));
     const Material direct = trace_material(eye, direction, 0.0, FAR, true, camera_frame());
-    const vec3 lit = direct.color * sun_shade(eye + direction * direct.distance + direct.normal * 0.25, direct);
+    const vec3 lit = direct.valid ? light_hit(eye + direction * direct.distance, direct) : vec3(0.0);
     return vec4(direct.valid ? mix(lit, unpackUnorm4x8(params.fog_color).rgb, fog(dot(direction, forward) * direct.distance)) : trace_sky(direction, camera_frame()).rgb,
                 0.0);
   }

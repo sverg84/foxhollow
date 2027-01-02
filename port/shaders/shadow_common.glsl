@@ -36,20 +36,6 @@ layout(buffer_reference, scalar, buffer_reference_align = 16) readonly buffer Ge
   Geometry items[];
 };
 
-#ifdef REFLECTION
-layout(buffer_reference, scalar, buffer_reference_align = 16) readonly buffer Environment {
-  vec4 tint;
-  vec2 cloud_offset;
-  uint gradient;
-  uint clouds;
-  uint cloud_wrap;
-  uint layer_count;
-  uint waves;
-  float wave_strength;
-  vec2 wave_offset;
-};
-#endif
-
 struct Light {
   vec3 position;
   float range;
@@ -78,6 +64,21 @@ layout(buffer_reference, scalar, buffer_reference_align = 16) readonly buffer Li
   vec3 lava_color;
   Lava lava[LAVA_LIMIT];
 };
+
+#ifdef REFLECTION
+layout(buffer_reference, scalar, buffer_reference_align = 16) readonly buffer Environment {
+  vec4 tint;
+  vec2 cloud_offset;
+  uint gradient;
+  uint clouds;
+  uint cloud_wrap;
+  uint layer_count;
+  uint waves;
+  float wave_strength;
+  vec2 wave_offset;
+  Lights lights;
+};
+#endif
 
 layout(push_constant, scalar) uniform Params {
   vec4 inverse_view[3];

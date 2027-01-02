@@ -96,7 +96,7 @@ void main() {
   const Material hit =
       trace_masked(MASK_SEEN | MASK_GLOW, mirrored_eye, mirrored, plane + 0.01 + plane * 1e-5, FAR, true, viewer);
   const vec4 sky = hit.valid ? vec4(0.0, 0.0, 0.0, 1.0) : trace_sky(mirrored, viewer);
-  const vec3 color = hit.valid ? hit.color * sun_shade(hit.position + hit.normal * 0.25, hit) : sky.rgb;
+  const vec3 color = hit.valid ? light_hit(hit.position, hit) : sky.rgb;
 
   audit.values[slot + 1].y = hit.valid ? 1.0 : 0.0;
   if (hit.valid != ours.hit.valid) {

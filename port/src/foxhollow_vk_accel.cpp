@@ -494,11 +494,12 @@ bool SceneBuilder::build(const FrameContext& context, const Scene& scene) {
                         .fade = layer.fade});
     skyUsed += byte_size(layer.vertices);
   }
-  const EnvironmentRecord environment = describe(scene.environment, static_cast<uint32_t>(slot.sky.size()));
+  EnvironmentRecord environment = describe(scene.environment, static_cast<uint32_t>(slot.sky.size()));
+  slot.lights = slot.upload.buffer->address() + lightOffset;
+  environment.lights = slot.lights;
   std::memcpy(upload + environmentOffset, &environment, sizeof(environment));
   slot.environment = slot.upload.buffer->address() + environmentOffset;
   std::memcpy(upload + lightOffset, &scene.lights, sizeof(scene.lights));
-  slot.lights = slot.upload.buffer->address() + lightOffset;
   if (!scene.lighting.empty()) {
     std::memcpy(upload + lightingOffset, scene.lighting.data(), byte_size(scene.lighting));
   }

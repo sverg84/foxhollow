@@ -32,6 +32,7 @@ inline constexpr uint32_t SurfaceLayerWrapShift = 12;
 inline constexpr uint32_t SurfaceLitShift = 16;
 inline constexpr uint32_t SurfaceHull = 1u << 19;
 inline constexpr uint32_t SurfaceLava = 1u << 20;
+inline constexpr uint32_t LitNone = 3;
 inline constexpr uint32_t LitObject = 4;
 inline constexpr uint32_t BlendAdd = 4;
 inline constexpr uint32_t BlendMultiply = 6;
@@ -228,8 +229,9 @@ struct EnvironmentRecord {
   uint32_t waves = 0;
   float waveStrength = 0.f;
   std::array<float, 2> waveOffset{};
+  VkDeviceAddress lights = 0;
 };
-static_assert(sizeof(EnvironmentRecord) == 56);
+static_assert(sizeof(EnvironmentRecord) == 64);
 
 struct AccelStats {
   uint64_t frames = 0;

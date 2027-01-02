@@ -1,3 +1,4 @@
+#ifndef REFLECTION
 layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer Normals {
   uint values[];
 };
@@ -5,6 +6,7 @@ layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer Nor
 vec3 read_normal(uint packed) {
   return vec3(ivec3(int(packed << 22u), int(packed << 12u), int(packed << 2u)) >> 22);
 }
+#endif
 
 bool find_rounded(vec3 origin, vec3 normal, float bias, out vec3 rounded) {
   rounded = origin;

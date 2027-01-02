@@ -45,6 +45,11 @@ const uint LIGHTING_BLENDED = 3;
 const uint LIGHTING_TRACED = 4;
 const uint LIGHTING_VERTEX_DIFFUSE = 16;
 const uint LIGHTING_PIXEL_DIFFUSE = 32;
+const uint LIT_SHIFT = 16;
+const uint LIT_NONE = 3;
+const uint LAVA_RAYS = 4;
+const float LAVA_PART_LIMIT = 1.5;
+const float LAVA_FLOOR = 0.5;
 const float LIGHT_GAP = 3.0;
 const float WEAKEST_LIGHT = 0.002;
 const float ALBEDO_LIMIT = 0.7;
@@ -520,6 +525,40 @@ vec4 blend_effects(vec4 color, vec3 point, vec3 direction, float near, float far
   return vec4(total / max(share, 1e-4), share);
 }
 
+#include "rounded.glsl"
+#include "lava_light.glsl"
+
+float strongest(vec3 color) {
+  return max(color.r, max(color.g, color.b));
+}
+
+vec3 light_lava(vec3 point, Material hit) {
+  Lights lights = params.environment.lights;
+  if ((params.shading & SHADE_LIGHT) == 0u || lights.lava_count == 0u || (hit.flags & FLAG_LAVA) != 0u ||
+      (hit.flags >> LIT_SHIFT & 7u) == LIT_NONE) {
+    return vec3(0.0);
+  }
+  const float bias = surface_bias(-hit.distance);
+  const vec3 origin = point + hit.normal * bias;
+  float groups[GROUPS];
+  const float total = sum_lava(lights, origin, hit.normal, groups);
+  const float strength = strongest(lights.lava_color) * lights.brightness;
+  if (total * strength < WEAKEST_LIGHT) {
+    return vec3(0.0);
+  }
+  const float part = min(find_lava_part(lights, origin, hit.normal, bias, total, groups,
+                                        ivec2(gl_GlobalInvocationID.xy), LAVA_RAYS),
+                         LAVA_PART_LIMIT);
+  const float brightest = strongest(hit.color);
+  const vec3 albedo =
+      max(hit.color, vec3(brightest * LAVA_FLOOR)) * min(ALBEDO_LIMIT / max(brightest, 1e-3), ALBEDO_GAIN);
+  return lights.lava_color * lights.brightness * total * part * albedo;
+}
+
+vec3 light_hit(vec3 point, Material hit) {
+  return min(hit.color * sun_shade(point + hit.normal * 0.25, hit) + light_lava(point, hit), vec3(1.0));
+}
+
 struct Bounce {
   Material hit;
   vec4 color;
@@ -535,6 +574,5 @@ Bounce trace_bounce(vec3 point, vec3 direction, vec3 normal, float seen) {
   if (!hit.valid) {
     return Bounce(hit, trace_sky(bounce, viewer), bounce, skip);
   }
-  const vec3 position = point + bounce * hit.distance + hit.normal * 0.25;
-  return Bounce(hit, vec4(hit.color * sun_shade(position, hit), 1.0), bounce, skip);
+  return Bounce(hit, vec4(light_hit(point + bounce * hit.distance, hit), 1.0), bounce, skip);
 }
