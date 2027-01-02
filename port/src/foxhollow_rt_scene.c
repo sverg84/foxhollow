@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include <dolphin/gx.h>
+#include <dolphin/math.h>
 
 #include "game/objects/object.h"
 #include "main/dll/dll_02B1_cmbsrc.h"
@@ -72,10 +73,13 @@ extern f32 playerMapOffsetX;
 extern f32 playerMapOffsetZ;
 extern ModelLightStruct* gModelLightList[FH_RT_GAME_LIGHT_LIMIT];
 extern u8 gModelLightCount;
+extern GXColor gHeatEffectColor;
+extern f32 gHeatEffectScale;
 f32* Camera_GetViewMatrix(void);
 f32* Camera_GetProjectionMatrix(void);
 void lightmapDrawQueuedGrass(void);
 void getNewShadowCausticTexture(Texture** texture);
+void getNewShadowHeatHazeTexture(Texture** texture);
 void newshadows_getReflectionScrollOffsets(f32* outScrollX, f32* outScrollY);
 
 typedef struct FhRtBits {
@@ -734,6 +738,34 @@ void fhRtEndTerrain(void)
     sTerrainLightsActive = 0;
 }
 
+static void fhRtSetHeat(void)
+{
+    FhVkHeat heat;
+    Texture* haze;
+    Texture* noise;
+    f32 across;
+    f32 up;
+    f32 size;
+    getNewShadowHeatHazeTexture(&haze);
+    getNewShadowCausticTexture(&noise);
+    newshadows_getReflectionScrollOffsets(&across, &up);
+    heat.haze = fhRtReadTexture(haze);
+    heat.noise = fhRtReadTexture(noise);
+    mathSinCosf(3.142f * across, &heat.turns[1], &heat.turns[0]);
+    size = (0.125f * mathCosf(3.142f * up) + 0.75f) * gHeatEffectScale * 0.25f;
+    heat.turns[0] *= size;
+    heat.turns[1] *= size;
+    mathSinCosf(3.142f * -up, &heat.turns[3], &heat.turns[2]);
+    size = (0.125f * mathCosf(3.142f * across) + 0.75f) * gHeatEffectScale * 0.25f;
+    heat.turns[2] *= size;
+    heat.turns[3] *= size;
+    heat.rise = 0.125f * up;
+    heat.drift = 0.0625f * across;
+    heat.glow = floorf(64.0f * (0.5f * mathCosf(3.142f * across) + 0.5f)) / 255.0f;
+    heat.cut = gHeatEffectColor.a / 255.0f;
+    fhVkSceneSetHeat(&heat);
+}
+
 void fhRtBeginObjects(void)
 {
     sWaterDrawn = fhRtWater() && fhRtWaterInView();
@@ -749,6 +781,8 @@ void fhRtBeginObjects(void)
     }
     if (fhRtReflections() && fhRtHullInView())
         sReflectionsDrawn = 1;
+    if (sReflectionsDrawn || sWaterDrawn || fhAuditShading())
+        fhRtSetHeat();
     if (sReflectionsDrawn || sWaterDrawn || fhRtAmbient() || fhRtShadows() || sLightsPending || fhVkSceneForced())
         fhVkSceneBegin(Camera_GetViewMatrix(), Camera_GetProjectionMatrix(),
                        sReflectionsDrawn || sWaterDrawn || fhAuditShading(), fhRtShadows() || sLightsPending,

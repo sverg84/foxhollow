@@ -27,6 +27,7 @@ constexpr float ProjectionTolerance = 1e-3f;
 constexpr uint32_t WorldSpace = UINT32_MAX;
 constexpr uint32_t VisibleAlpha = 128;
 constexpr uint32_t AlphaMask = 0xff000000u;
+constexpr uint32_t HeatedShader = 0x80;
 constexpr float LavaRed = 0.8f;
 constexpr float LavaGreenLow = 0.45f;
 constexpr float LavaGreenHigh = 0.7f;
@@ -328,7 +329,8 @@ void load_textures() {
   }
   if (sScene.shading) {
     const auto& environment = sScene.scene->environment;
-    for (const auto& key : {environment.gradient, environment.clouds, environment.waves}) {
+    for (const auto& key :
+         {environment.gradient, environment.clouds, environment.waves, environment.haze, environment.noise}) {
       if (key.data != nullptr) {
         load_texture(key);
       }
@@ -1131,6 +1133,7 @@ SceneHash hash_scene(const Scene& scene) {
   hash.sky = hash_value(environment.tint, hash.sky);
   hash.sky = hash_value(std::array{environment.cloudOffset, environment.waveOffset}, hash.sky);
   hash.sky = hash_value(environment.waveStrength, hash.sky);
+  hash.sky = hash_value(environment.heat, hash_key(environment.noise, hash_key(environment.haze, hash.sky)));
   for (const auto& layer : environment.layers) {
     hash.sky = hash_value(layer.tint, hash_value(layer.color, hash_value(layer.opacity, hash.sky)));
     hash.sky = hash_value(layer.fade, hash_value(layer.fog, hash.sky));
@@ -1476,6 +1479,19 @@ extern "C" void fhVkSceneSetWater(const FhVkWater* water) {
   environment.waveStrength = water->strength;
 }
 
+extern "C" void fhVkSceneSetHeat(const FhVkHeat* heat) {
+  auto& environment = sScene.environment;
+  environment.haze = texture_key(heat->haze);
+  environment.noise = texture_key(heat->noise);
+  environment.hazeWrap = wrap_index(heat->haze.wrapS, heat->haze.wrapT);
+  environment.noiseWrap = wrap_index(heat->noise.wrapS, heat->noise.wrapT);
+  environment.heat = {.turns = {heat->turns[0], heat->turns[1], heat->turns[2], heat->turns[3]},
+                      .rise = heat->rise,
+                      .drift = heat->drift,
+                      .glow = heat->glow,
+                      .cut = heat->cut};
+}
+
 extern "C" int fhVkSceneWaterBounds(const void* key, float* low, float* high) {
   const auto it = sScene.blocks.find(key);
   if (it == sScene.blocks.end() || !it->second[FH_VK_WATER].floor) {
@@ -1516,7 +1532,8 @@ extern "C" void fhVkSceneAddBlock(const void* key, uint32_t part, const FhVkTria
     auto& surface = block.surfaces.emplace_back(
         Surface{.flags = (in.alphaTest != 0 ? SurfaceAlphaTest : 0) | (in.indoor != 0 ? SurfaceIndoor : 0) |
                          (in.fixedColor != 0 ? SurfaceFixedColor : 0) | (in.lamplit != 0 ? SurfaceLamplit : 0) |
-                         (in.reflective != 0 ? SurfaceReflective : 0) | (in.clouded != 0 ? SurfaceClouded : 0) | in.lit << SurfaceLitShift,
+                         (in.reflective != 0 ? SurfaceReflective : 0) | (in.clouded != 0 ? SurfaceClouded : 0) | in.lit << SurfaceLitShift |
+                         ((in.shaderFlags & HeatedShader) != 0 ? SurfaceHeated : 0),
                 .blend = in.blend});
     read_layers(surface, in);
     block.sources.push_back(in);

@@ -32,6 +32,7 @@ inline constexpr uint32_t SurfaceLayerWrapShift = 12;
 inline constexpr uint32_t SurfaceLitShift = 16;
 inline constexpr uint32_t SurfaceHull = 1u << 19;
 inline constexpr uint32_t SurfaceLava = 1u << 20;
+inline constexpr uint32_t SurfaceHeated = 1u << 21;
 inline constexpr uint32_t LitNone = 3;
 inline constexpr uint32_t LitObject = 4;
 inline constexpr uint32_t BlendAdd = 4;
@@ -142,6 +143,15 @@ struct SkyDraw {
   float fade = 0.f;
 };
 
+struct HeatRecord {
+  std::array<float, 4> turns{};
+  float rise = 0.f;
+  float drift = 0.f;
+  float glow = 0.f;
+  float cut = 1.f;
+};
+static_assert(sizeof(HeatRecord) == 32);
+
 struct Environment {
   TextureKey gradient;
   std::array<float, 4> tint{};
@@ -152,6 +162,11 @@ struct Environment {
   TextureKey waves;
   std::array<float, 2> waveOffset{};
   float waveStrength = 0.f;
+  TextureKey haze;
+  TextureKey noise;
+  uint32_t hazeWrap = 0;
+  uint32_t noiseWrap = 0;
+  HeatRecord heat;
 };
 
 struct Light {
@@ -230,8 +245,13 @@ struct EnvironmentRecord {
   float waveStrength = 0.f;
   std::array<float, 2> waveOffset{};
   VkDeviceAddress lights = 0;
+  HeatRecord heat;
+  uint32_t haze = 0;
+  uint32_t noise = 0;
+  uint32_t hazeWrap = 0;
+  uint32_t noiseWrap = 0;
 };
-static_assert(sizeof(EnvironmentRecord) == 64);
+static_assert(sizeof(EnvironmentRecord) == 112);
 
 struct AccelStats {
   uint64_t frames = 0;

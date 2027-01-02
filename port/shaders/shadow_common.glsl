@@ -77,6 +77,15 @@ layout(buffer_reference, scalar, buffer_reference_align = 16) readonly buffer En
   float wave_strength;
   vec2 wave_offset;
   Lights lights;
+  vec4 heat_turns;
+  float heat_rise;
+  float heat_drift;
+  float heat_glow;
+  float heat_cut;
+  uint haze;
+  uint noise;
+  uint haze_wrap;
+  uint noise_wrap;
 };
 #endif
 

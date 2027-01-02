@@ -243,7 +243,12 @@ EnvironmentRecord SceneBuilder::describe(const Environment& environment, uint32_
                         .layerCount = layerCount,
                         .waves = m_textures.index(environment.waves),
                         .waveStrength = environment.waveStrength,
-                        .waveOffset = environment.waveOffset};
+                        .waveOffset = environment.waveOffset,
+                        .heat = environment.heat,
+                        .haze = m_textures.index(environment.haze),
+                        .noise = m_textures.index(environment.noise),
+                        .hazeWrap = environment.hazeWrap,
+                        .noiseWrap = environment.noiseWrap};
 }
 
 bool SceneBuilder::build(const FrameContext& context, const Scene& scene) {

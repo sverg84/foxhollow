@@ -91,6 +91,16 @@ typedef struct FhVkWater {
   float strength;
 } FhVkWater;
 
+typedef struct FhVkHeat {
+  FhVkTexture haze;
+  FhVkTexture noise;
+  float turns[4];
+  float rise;
+  float drift;
+  float glow;
+  float cut;
+} FhVkHeat;
+
 typedef struct FhVkLight {
   float position[3];
   float range;
@@ -144,6 +154,7 @@ void fhVkSceneSetTerrainColor(float red, float green, float blue);
 void fhVkSceneAddBlock(const void* block, uint32_t part, const FhVkTriangles* terrain);
 int fhVkSceneWaterBounds(const void* block, float* low, float* high);
 void fhVkSceneSetWater(const FhVkWater* water);
+void fhVkSceneSetHeat(const FhVkHeat* heat);
 void fhVkSceneAnimate(void (*animate)(const void* source, FhVkSurface* surface));
 void fhVkSceneLightTerrain(void (*light)(const FhVkSurface* surface, const float* offset, FhVkSurfaceLights* out));
 int fhVkSceneLava(void);

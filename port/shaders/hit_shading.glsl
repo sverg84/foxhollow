@@ -61,6 +61,7 @@ const uint FLAG_UNREADABLE = 32;
 const uint FLAG_CLOUDED = 64;
 const uint FLAG_LAMPLIT = 128;
 const uint FLAG_HULL = 1 << 19;
+const uint FLAG_HEATED = 1 << 21;
 const uint LAYER_WRAP_SHIFT = 12;
 const uint BLEND_ADD = 4;
 const uint BLEND_MULTIPLY = 6;
@@ -261,6 +262,23 @@ vec3 light_terrain(Lighting lighting, vec3 position, vec3 normal, vec3 color, fl
                                     : color + total;
 }
 
+vec2 heat_noise(vec2 uv) {
+  return floor(read_image(params.environment.noise, params.environment.noise_wrap, uv).ar * 255.0 + 0.5) - 128.0;
+}
+
+vec3 heat_color(vec3 color, float red, vec2 uv) {
+  const mat2 tilt = mat2(0.70710678, 0.70710678, -0.70710678, 0.70710678);
+  const vec4 turns = params.environment.heat_turns;
+  const vec2 first = heat_noise(uv * 0.9 + vec2(0.0, params.environment.heat_rise));
+  const vec2 second = heat_noise(tilt * uv * 1.2 + params.environment.heat_drift);
+  const vec2 moved = mat2(turns.x, -turns.y, turns.y, turns.x) * first + mat2(turns.z, -turns.w, turns.w, turns.z) * second;
+  const vec2 size = vec2(textureSize(
+      sampler2D(textures[nonuniformEXT(params.environment.haze)], samplers[nonuniformEXT(params.environment.haze_wrap)]), 0));
+  const vec3 haze = read_image(params.environment.haze, params.environment.haze_wrap, uv + moved / size).rgb;
+  return mix(min(color + vec3(params.environment.heat_glow, 0.0, 0.0), vec3(1.0)), haze,
+             clamp((red - params.environment.heat_cut) * 4.0, 0.0, 1.0));
+}
+
 Material trace_masked(uint mask, vec3 origin, vec3 direction, float near, float far, bool colored, mat3 viewer) {
   Material material = NO_MATERIAL;
   rayQueryEXT query;
@@ -340,7 +358,9 @@ Material trace_masked(uint mask, vec3 origin, vec3 direction, float near, float 
   if (geometry.texture_index != NO_TEXTURE) {
     base = read_texture(geometry, triangle, weights);
   }
-  const bool layered = geometry.layer_texture != NO_TEXTURE && any(notEqual(geometry.layer_uvs, uvec2(0u)));
+  const bool heated = (geometry.flags & FLAG_HEATED) != 0u && params.environment.haze != NO_TEXTURE &&
+                      params.environment.noise != NO_TEXTURE;
+  const bool layered = !heated && geometry.layer_texture != NO_TEXTURE && any(notEqual(geometry.layer_uvs, uvec2(0u)));
   const uint blend = geometry.blend & ~BLEND_LIT;
   vec3 layer = vec3(0.0);
   vec3 surface = base.rgb;
@@ -356,6 +376,11 @@ Material trace_masked(uint mask, vec3 origin, vec3 direction, float near, float 
     }
   }
   material.color = surface * light;
+  if (heated) {
+    const vec2 start = geometry.uvs.values[corners.x] * shares.x + geometry.uvs.values[corners.y] * shares.y +
+                       geometry.uvs.values[corners.z] * shares.z;
+    material.color = heat_color(material.color, base.r, start);
+  }
   if (shine > 0.0) {
     material.color += shine * light * (lighting.shine_tinted != 0u ? base.rgb : vec3(1.0));
   }
