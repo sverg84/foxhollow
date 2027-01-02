@@ -14,6 +14,7 @@
 #include <bit>
 #include <chrono>
 #include <cmath>
+#include <span>
 #include <vector>
 
 #include <absl/container/flat_hash_map.h>
@@ -25,11 +26,23 @@ void* g_captureUserdata = nullptr;
 bool g_captureKeepDraws = true;
 bool g_captureShading = false;
 bool g_captureNormals = false;
+bool g_captureMerges = false;
 u8 g_auditView = 0;
 std::vector<CapturedVertex> g_vertices;
 std::vector<uint32_t> g_indices;
 absl::flat_hash_map<const void*, CapturedLighting> g_lightTextures;
 absl::flat_hash_map<const void*, CapturedShine> g_shineTextures;
+
+struct PendingDraw {
+  GXPrimitive primitive;
+  GXVtxFmt format;
+  u16 vertexCount;
+  u32 stride;
+  const u8* vertices;
+  const u8* indices;
+  u32 indexCount;
+};
+std::vector<PendingDraw> g_pending;
 
 struct Attribute {
   GXAttrType type = GX_NONE;
@@ -79,48 +92,60 @@ template <typename T>
 T load(const u8* data, bool littleEndian) noexcept {
   T value;
   std::memcpy(&value, data, sizeof(value));
-  if (littleEndian != (std::endian::native == std::endian::little)) {
-    auto* bytes = reinterpret_cast<u8*>(&value);
-    std::reverse(bytes, bytes + sizeof(value));
+  if constexpr (sizeof(T) != 1) {
+    if (littleEndian != (std::endian::native == std::endian::little)) {
+      return bswap(value);
+    }
   }
   return value;
 }
 
-bool read_attribute(const Attribute& attribute, const u8* vertex, float* out, u32 count) noexcept {
-  const u8* data = vertex + attribute.offset;
-  bool littleEndian = false;
-  if (attribute.array != nullptr) {
-    const u32 index = attribute.type == GX_INDEX8 ? *data : load<u16>(data, false);
-    const size_t offset = static_cast<size_t>(index) * attribute.array->stride;
-    if (attribute.array->data == nullptr ||
-        offset + static_cast<size_t>(attribute.components) * attribute.componentSize > attribute.array->size) {
-      return false;
+template <typename T, size_t N>
+bool read_values(const Attribute& attribute, const u8* vertices, u32 stride, std::span<CapturedVertex> out,
+                 float (CapturedVertex::*field)[N]) noexcept {
+  const u32 count = std::min(static_cast<u32>(N), attribute.components);
+  const size_t size = static_cast<size_t>(attribute.components) * attribute.componentSize;
+  const auto* array = attribute.array;
+  const bool littleEndian = array != nullptr && array->le;
+  const float scale = attribute.scale;
+  bool complete = true;
+  vertices += attribute.offset;
+  for (auto& vertex : out) {
+    const u8* data = vertices;
+    vertices += stride;
+    if (array != nullptr) {
+      const size_t offset =
+          static_cast<size_t>(attribute.type == GX_INDEX8 ? *data : load<u16>(data, false)) * array->stride;
+      if (array->data == nullptr || offset + size > array->size) {
+        complete = false;
+        continue;
+      }
+      data = static_cast<const u8*>(array->data) + offset;
     }
-    data = static_cast<const u8*>(attribute.array->data) + offset;
-    littleEndian = attribute.array->le;
-  }
-  for (u32 i = 0; i < std::min(count, attribute.components); ++i, data += attribute.componentSize) {
-    switch (attribute.componentType) {
-    case GX_U8:
-      out[i] = static_cast<float>(*data) * attribute.scale;
-      break;
-    case GX_S8:
-      out[i] = static_cast<float>(static_cast<s8>(*data)) * attribute.scale;
-      break;
-    case GX_U16:
-      out[i] = static_cast<float>(load<u16>(data, littleEndian)) * attribute.scale;
-      break;
-    case GX_S16:
-      out[i] = static_cast<float>(load<s16>(data, littleEndian)) * attribute.scale;
-      break;
-    case GX_F32:
-      out[i] = load<float>(data, littleEndian);
-      break;
-    default:
-      return false;
+    for (u32 i = 0; i < count; ++i) {
+      (vertex.*field)[i] = static_cast<float>(load<T>(data + i * sizeof(T), littleEndian)) * scale;
     }
   }
-  return true;
+  return complete;
+}
+
+template <size_t N>
+bool read_attribute(const Attribute& attribute, const u8* vertices, u32 stride, std::span<CapturedVertex> out,
+                    float (CapturedVertex::*field)[N]) noexcept {
+  switch (attribute.componentType) {
+  case GX_U8:
+    return read_values<u8>(attribute, vertices, stride, out, field);
+  case GX_S8:
+    return read_values<s8>(attribute, vertices, stride, out, field);
+  case GX_U16:
+    return read_values<u16>(attribute, vertices, stride, out, field);
+  case GX_S16:
+    return read_values<s16>(attribute, vertices, stride, out, field);
+  case GX_F32:
+    return read_values<f32>(attribute, vertices, stride, out, field);
+  default:
+    return false;
+  }
 }
 
 u32 pack_color(u32 r, u32 g, u32 b, u32 a) noexcept { return r | g << 8 | b << 16 | a << 24; }
@@ -437,13 +462,15 @@ GXAttr find_layer(CapturedLayer& out) noexcept {
 }
 } // namespace
 
-void set_draw_capture(DrawCapture capture, void* userdata, bool keepDraws, bool shading, bool normals) {
+void set_draw_capture(DrawCapture capture, void* userdata, bool keepDraws, bool shading, bool normals,
+                      bool mergeDraws) {
   fifo::drain();
   g_capture = capture;
   g_captureUserdata = userdata;
   g_captureKeepDraws = capture == nullptr || keepDraws;
   g_captureShading = shading;
   g_captureNormals = shading || normals;
+  g_captureMerges = mergeDraws;
 }
 
 void set_audit_view(uint8_t view) {
@@ -525,22 +552,21 @@ bool keep_draws() noexcept { return g_captureKeepDraws; }
 
 void submit(GXPrimitive prim, GXVtxFmt fmt, u16 vtxCount, u32 stride, const u8* vertices, const u8* indices,
             u32 indexCount) noexcept {
+  if (!g_pending.empty() && g_pending.back().format != fmt) {
+    flush();
+  }
+  g_pending.push_back({prim, fmt, vtxCount, stride, vertices, indices, indexCount});
+}
+
+void flush() noexcept {
+  if (g_pending.empty()) {
+    return;
+  }
+  const auto fmt = g_pending.front().format;
   const auto started = std::chrono::steady_clock::now();
   const auto position = find_attribute(GX_VA_POS, fmt);
   if (position.type == GX_NONE) {
-    return;
-  }
-  g_indices.clear();
-  if (indices != nullptr) {
-    g_indices.resize(indexCount);
-    for (u32 i = 0; i < indexCount; ++i) {
-      u16 index;
-      std::memcpy(&index, indices + i * sizeof(index), sizeof(index));
-      g_indices[i] = index;
-    }
-  } else if (!dl::expand_triangles(prim, vtxCount, [](u16 a, u16 b, u16 c) {
-               g_indices.insert(g_indices.end(), {a, b, c});
-             })) {
+    g_pending.clear();
     return;
   }
 
@@ -577,32 +603,6 @@ void submit(GXPrimitive prim, GXVtxFmt fmt, u16 vtxCount, u32 stride, const u8* 
     std::memcpy(normalMatrices[i], &g_gxState.pnMtx[i].nrm, sizeof(normalMatrices[i]));
   }
 
-  g_vertices.resize(vtxCount);
-  for (u32 i = 0; i < vtxCount; ++i, vertices += stride) {
-    auto& vertex = g_vertices[i];
-    vertex = {};
-    vertex.matrix = g_gxState.currentPnMtx;
-    vertex.color = color.type != GX_NONE ? read_color(color, vertices) : UINT32_MAX;
-    if (matrixIndex.type == GX_DIRECT) {
-      vertex.matrix = std::min<u32>(vertices[matrixIndex.offset] / 3, MaxPnMtx - 1);
-    }
-    draw.multipleMatrices |= vertex.matrix != g_vertices.front().matrix;
-    if (!read_attribute(position, vertices, vertex.position, 3)) {
-      return;
-    }
-    if (normal.type != GX_NONE) {
-      read_attribute(normal, vertices, vertex.normal, 3);
-    }
-    if (uv.type != GX_NONE) {
-      read_attribute(uv, vertices, vertex.uv, 2);
-    }
-    if (layerUv.type != GX_NONE) {
-      read_attribute(layerUv, vertices, vertex.layerUv, 2);
-    }
-  }
-
-  draw.vertices = g_vertices;
-  draw.indices = g_indices;
   draw.matrices = matrices;
   draw.normalMatrices = normalMatrices;
   draw.positionArray = position.array != nullptr ? position.array->data : nullptr;
@@ -618,7 +618,82 @@ void submit(GXPrimitive prim, GXVtxFmt fmt, u16 vtxCount, u32 stride, const u8* 
   draw.showBack = g_gxState.cullMode != GX_CULL_BACK && g_gxState.cullMode != GX_CULL_ALL;
   draw.alphaTest = static_cast<bool>(g_gxState.alphaCompare);
   draw.alphaReference = static_cast<uint8_t>(g_gxState.alphaCompare.ref0);
-  g_capture(draw, g_captureUserdata);
+
+  g_vertices.clear();
+  g_indices.clear();
+  const auto deliver = [&](size_t vertexCount) {
+    draw.vertices = std::span{g_vertices}.first(vertexCount);
+    draw.indices = g_indices;
+    g_capture(draw, g_captureUserdata);
+    draw.started = std::chrono::steady_clock::now();
+    g_vertices.erase(g_vertices.begin(), g_vertices.begin() + static_cast<ptrdiff_t>(vertexCount));
+    g_indices.clear();
+  };
+  for (const auto& pending : g_pending) {
+    auto firstVertex = static_cast<u32>(g_vertices.size());
+    g_vertices.resize(firstVertex + pending.vertexCount,
+                      CapturedVertex{.matrix = g_gxState.currentPnMtx, .color = UINT32_MAX});
+    auto added = std::span{g_vertices}.subspan(firstVertex);
+    bool multipleMatrices = false;
+    if (matrixIndex.type == GX_DIRECT) {
+      const u8* data = pending.vertices + matrixIndex.offset;
+      for (auto& vertex : added) {
+        vertex.matrix = std::min<u32>(*data / 3, MaxPnMtx - 1);
+        multipleMatrices |= vertex.matrix != added.front().matrix;
+        data += pending.stride;
+      }
+    }
+    if (!read_attribute(position, pending.vertices, pending.stride, added, &CapturedVertex::position)) {
+      g_vertices.resize(firstVertex);
+      continue;
+    }
+    if (normal.type != GX_NONE) {
+      read_attribute(normal, pending.vertices, pending.stride, added, &CapturedVertex::normal);
+    }
+    if (uv.type != GX_NONE) {
+      read_attribute(uv, pending.vertices, pending.stride, added, &CapturedVertex::uv);
+    }
+    if (layerUv.type != GX_NONE) {
+      read_attribute(layerUv, pending.vertices, pending.stride, added, &CapturedVertex::layerUv);
+    }
+    if (color.type != GX_NONE) {
+      const u8* data = pending.vertices;
+      for (auto& vertex : added) {
+        vertex.color = read_color(color, data);
+        data += pending.stride;
+      }
+    }
+
+    if (firstVertex != 0 && (draw.multipleMatrices != multipleMatrices ||
+                             (!multipleMatrices && g_vertices.front().matrix != added.front().matrix))) {
+      deliver(firstVertex);
+      firstVertex = 0;
+    }
+    draw.multipleMatrices = multipleMatrices;
+    const size_t firstIndex = g_indices.size();
+    if (pending.indices != nullptr) {
+      g_indices.resize(firstIndex + pending.indexCount);
+      for (u32 i = 0; i < pending.indexCount; ++i) {
+        u16 index;
+        std::memcpy(&index, pending.indices + i * sizeof(index), sizeof(index));
+        g_indices[firstIndex + i] = firstVertex + index;
+      }
+    } else if (!dl::expand_triangles(pending.primitive, pending.vertexCount, [&](u16 a, u16 b, u16 c) {
+                 g_indices.insert(g_indices.end(), {firstVertex + a, firstVertex + b, firstVertex + c});
+               })) {
+      g_vertices.resize(firstVertex);
+      continue;
+    }
+    if (!g_captureMerges) {
+      deliver(g_vertices.size());
+    } else if (g_indices.size() == firstIndex) {
+      g_vertices.resize(firstVertex);
+    }
+  }
+  if (!g_vertices.empty()) {
+    deliver(g_vertices.size());
+  }
+  g_pending.clear();
 }
 } // namespace capture
 } // namespace aurora::gx

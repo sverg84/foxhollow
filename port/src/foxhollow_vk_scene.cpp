@@ -223,7 +223,8 @@ uint32_t pack_normal(const std::array<float, 3>& n) {
   const float divisor = std::max(length, 1.f);
   uint32_t out = 0;
   for (int axis = 0; axis < 3 && length > 1e-10f; ++axis) {
-    out |= (static_cast<uint32_t>(std::lround(n[axis] / divisor * 511.f)) & 1023u) << (axis * 10);
+    const double value = n[axis] / divisor * 511.f;
+    out |= (static_cast<uint32_t>(static_cast<int32_t>(value + std::copysign(0.5, value))) & 1023u) << (axis * 10);
   }
   return out;
 }
@@ -359,6 +360,20 @@ void add_mesh(const Object& object, uint32_t matrix) {
   const bool layered = !object.layerUvs.empty() && std::ranges::any_of(object.draws, [&](const ObjectDraw& draw) {
     return (matrix == WorldSpace || draw.matrix == matrix) && object.surfaces[draw.surface].blend != 0;
   });
+  size_t vertexCount = 0;
+  size_t indexTotal = 0;
+  for (const auto& draw : object.draws) {
+    if (matrix == WorldSpace || draw.matrix == matrix) {
+      vertexCount += draw.vertexCount;
+      indexTotal += draw.indexCount;
+    }
+  }
+  mesh->positions.reserve(vertexCount);
+  mesh->uvs.reserve(vertexCount);
+  mesh->layerUvs.reserve(layered ? vertexCount : 0);
+  mesh->colors.reserve(object.colors.empty() ? 0 : vertexCount);
+  mesh->normals.reserve(object.normals.empty() ? 0 : vertexCount);
+  mesh->indices.reserve(indexTotal);
   for (size_t i = 0; i < object.draws.size(); ++i) {
     const auto& draw = object.draws[i];
     if (matrix != WorldSpace && draw.matrix != matrix) {
@@ -606,21 +621,34 @@ void add_draw(const CapturedDraw& draw) {
     out.matrix =
         find_or_add(object.matrices, multiply(sScene.inverseView, draw.matrices[draw.vertices.front().matrix]));
   }
-  for (const auto& vertex : draw.vertices) {
-    const std::array position{vertex.position[0], vertex.position[1], vertex.position[2]};
-    object.positions.push_back(draw.multipleMatrices ? transform(world[vertex.matrix], position) : position);
-    object.uvs.push_back({vertex.uv[0], vertex.uv[1]});
+  const size_t vertexCount = out.firstVertex + draw.vertices.size();
+  object.positions.resize(vertexCount);
+  object.uvs.resize(vertexCount);
+  if (sScene.shading) {
+    object.layerUvs.resize(vertexCount);
+    object.colors.resize(vertexCount);
+  }
+  if (sScene.normals) {
+    object.normals.resize(vertexCount);
+  }
+  for (size_t i = 0; i < draw.vertices.size(); ++i) {
+    const auto& vertex = draw.vertices[i];
+    const size_t target = out.firstVertex + i;
+    const auto position = std::to_array(vertex.position);
+    object.positions[target] = draw.multipleMatrices ? transform(world[vertex.matrix], position) : position;
+    object.uvs[target] = {vertex.uv[0], vertex.uv[1]};
     if (sScene.shading) {
-      object.layerUvs.push_back({vertex.layerUv[0], vertex.layerUv[1]});
-      object.colors.push_back(vertex.color);
+      object.layerUvs[target] = {vertex.layerUv[0], vertex.layerUv[1]};
+      object.colors[target] = vertex.color;
     }
     if (sScene.normals) {
       const auto normal = std::to_array(vertex.normal);
-      object.normals.push_back(draw.multipleMatrices ? rotate(turned[vertex.matrix], normal) : normal);
+      object.normals[target] = draw.multipleMatrices ? rotate(turned[vertex.matrix], normal) : normal;
     }
   }
-  for (const uint32_t index : draw.indices) {
-    object.indices.push_back(out.firstVertex + index);
+  object.indices.resize(out.firstIndex + draw.indices.size());
+  for (size_t i = 0; i < draw.indices.size(); ++i) {
+    object.indices[out.firstIndex + i] = out.firstVertex + draw.indices[i];
   }
   Surface surface{.texture = {draw.texture, draw.textureWidth, draw.textureHeight, draw.textureFormat},
                   .flags = (draw.alphaTest ? SurfaceAlphaTest : 0) | wrap_flags(draw.wrapS, draw.wrapT),
@@ -1027,7 +1055,7 @@ extern "C" void fhVkSceneBegin(const float* view, const float* projection, int s
   sScene.captureMs = 0.0;
   sScene.hiddenMs = 0.0;
   sScene.capturing = true;
-  aurora::gx::set_draw_capture(capture_draw, nullptr, true, sScene.shading, sScene.normals);
+  aurora::gx::set_draw_capture(capture_draw, nullptr, true, sScene.shading, sScene.normals, true);
 }
 
 extern "C" void fhVkSceneEnd(void) {
@@ -1101,7 +1129,7 @@ extern "C" void fhVkSceneHidden(int enabled) {
   if (!sScene.capturing) {
     return;
   }
-  aurora::gx::set_draw_capture(capture_draw, nullptr, enabled == 0, sScene.shading, sScene.normals);
+  aurora::gx::set_draw_capture(capture_draw, nullptr, enabled == 0, sScene.shading, sScene.normals, true);
   sScene.hidden = enabled != 0;
   if (sScene.hidden) {
     sScene.hiddenWatch = {};

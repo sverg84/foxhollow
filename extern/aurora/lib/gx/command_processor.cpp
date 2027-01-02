@@ -221,6 +221,9 @@ ProcessResult process(const u8* data, u32 size) noexcept {
   while (!reader.empty()) {
     const u8 cmd = reader.read<u8>();
     u8 opcode = cmd & CP_OPCODE_MASK;
+    if (opcode < GX_DRAW_QUADS && opcode != GX_AURORA && opcode != CP_CMD_NOP) {
+      capture::flush();
+    }
 
     switch (opcode) {
     case CP_CMD_NOP:
@@ -332,6 +335,7 @@ ProcessResult process(const u8* data, u32 size) noexcept {
       break;
     }
   }
+  capture::flush();
   return {size, false};
 }
 
@@ -564,6 +568,9 @@ static void handle_draw(u8 cmd, ByteReader& reader) noexcept {
 void handle_aurora(ByteReader& reader) noexcept {
   ZoneScoped;
   const u16 subCmd = reader.read<u16>();
+  if (subCmd != GX_AURORA_DRAW_SIZED && subCmd != GX_AURORA_DRAW_INDEXED) {
+    capture::flush();
+  }
 
   if (subCmd == GX_AURORA_LOAD_VIEWPORT_RENDER) {
     const f32 left = reader.read<f32>();
