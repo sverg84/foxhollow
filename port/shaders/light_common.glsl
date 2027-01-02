@@ -2,6 +2,7 @@ layout(set = 0, binding = 10, rgba16f) uniform image2D light_traced;
 layout(set = 0, binding = 11, rgba16f) uniform image2D light_smoothed;
 layout(set = 0, binding = 12, rgba16f) uniform RESULT_ACCESS image2D light_result;
 
+const uint LIT_SHIFT = 16;
 const uint LIT_ADDED = 0;
 const uint LIT_MODULATED = 1;
 const uint LIT_BLENDED = 2;

@@ -12,7 +12,7 @@ constexpr size_t WindowFrames = 60;
 constexpr auto StaleAfter = std::chrono::milliseconds(500);
 constexpr std::array<const char*, TimingCount> Names{
     "Scene capture", "Off-screen objects", "Command record", "BLAS build", "TLAS build", "Sky",
-    "Sun shadows", "Ambient occlusion", "Reflections", "Water", "Local lights",
+    "Sun shadows", "Ambient occlusion", "Reflections", "Water", "Local lights", "Lava light",
 };
 
 struct Window {

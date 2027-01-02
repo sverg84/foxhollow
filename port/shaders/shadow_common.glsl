@@ -60,12 +60,23 @@ struct Light {
   float clearance;
 };
 
+struct Lava {
+  vec3 corner;
+  vec3 u;
+  vec3 v;
+  float slack;
+};
+
+const uint LAVA_LIMIT = 64;
+
 layout(buffer_reference, scalar, buffer_reference_align = 16) readonly buffer Lights {
   uint count;
   float brightness;
   float ambient;
-  uint pad;
+  uint lava_count;
   Light items[64];
+  vec3 lava_color;
+  Lava lava[LAVA_LIMIT];
 };
 
 layout(push_constant, scalar) uniform Params {

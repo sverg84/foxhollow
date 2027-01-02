@@ -31,6 +31,7 @@ inline constexpr uint32_t SurfaceWrapShift = 8;
 inline constexpr uint32_t SurfaceLayerWrapShift = 12;
 inline constexpr uint32_t SurfaceLitShift = 16;
 inline constexpr uint32_t SurfaceHull = 1u << 19;
+inline constexpr uint32_t SurfaceLava = 1u << 20;
 inline constexpr uint32_t LitObject = 4;
 inline constexpr uint32_t BlendAdd = 4;
 inline constexpr uint32_t BlendMultiply = 6;
@@ -38,6 +39,7 @@ inline constexpr uint32_t BlendGlow = 8;
 inline constexpr uint32_t BlendOver = 16;
 inline constexpr uint32_t BlendLit = 32;
 inline constexpr uint32_t LightLimit = 64;
+inline constexpr uint32_t LavaLimit = 64;
 
 inline constexpr uint32_t NoLighting = UINT32_MAX;
 inline constexpr uint32_t LightingVertexDiffuse = 16;
@@ -162,12 +164,27 @@ struct Light {
 };
 static_assert(sizeof(Light) == 52);
 
+struct Lava {
+  std::array<float, 3> corner{};
+  std::array<float, 3> u{};
+  std::array<float, 3> v{};
+  float slack = 0.f;
+};
+static_assert(sizeof(Lava) == 40);
+
 struct LightTable {
   uint32_t count = 0;
   float brightness = 1.f;
   float ambient = 0.f;
-  uint32_t pad = 0;
+  uint32_t lavaCount = 0;
   std::array<Light, LightLimit> lights{};
+  std::array<float, 3> lavaColor{};
+  std::array<Lava, LavaLimit> lava{};
+};
+
+struct LavaPatch {
+  Lava place;
+  std::array<float, 3> color{};
 };
 
 struct Scene {
@@ -175,6 +192,7 @@ struct Scene {
   std::vector<TextureUpload> textures;
   Environment environment;
   LightTable lights;
+  std::vector<LavaPatch> lava;
   std::vector<uint32_t> lighting;
   std::vector<Probe> probes;
 };

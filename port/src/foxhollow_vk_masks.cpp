@@ -2,6 +2,9 @@
 #include "foxhollow_vk_timing.hpp"
 
 #include "ambient_rays.h"
+#include "lava_finish.h"
+#include "lava_rays.h"
+#include "lava_smooth.h"
 #include "light_finish.h"
 #include "light_probe.h"
 #include "light_rays.h"
@@ -32,19 +35,23 @@ constexpr uint32_t LightTracedBinding = 10;
 constexpr uint32_t LightSmoothedBinding = 11;
 constexpr uint32_t LightBinding = 12;
 constexpr uint32_t SkyBinding = 13;
-constexpr uint32_t BindingCount = 14;
+constexpr uint32_t LavaTracedBinding = 14;
+constexpr uint32_t BindingCount = 15;
 constexpr uint32_t GroupSize = 8;
 constexpr uint32_t DepthImage = 0;
 constexpr uint32_t ResultImage = 1;
 constexpr uint32_t ReflectionMask = static_cast<uint32_t>(Mask::Reflection);
 constexpr uint32_t WaterMask = static_cast<uint32_t>(Mask::Water);
 constexpr uint32_t LightMask = static_cast<uint32_t>(Mask::Light);
+constexpr uint32_t LavaMask = static_cast<uint32_t>(Mask::Lava);
 constexpr uint32_t WaterTarget = 2;
 constexpr uint32_t LightTracedTarget = 3;
 constexpr uint32_t LightSmoothedTarget = 4;
+constexpr uint32_t LavaTracedTarget = 5;
 constexpr uint32_t SharedTargets = 3;
 constexpr std::array TargetFormats{VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16_SFLOAT, VK_FORMAT_R32G32_UINT,
-                                   VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT};
+                                   VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16B16A16_SFLOAT,
+                                   VK_FORMAT_R16G16_SFLOAT};
 constexpr VkImageSubresourceRange ColorRange{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
 
 struct Constants {
@@ -164,7 +171,7 @@ bool MaskPass::create_pipelines() {
                                                 .pBindings = bindings.data()};
   constexpr std::array Sizes{
       VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, FrameSlots},
-      VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, FrameSlots * (9 + SmoothedMasks)},
+      VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, FrameSlots * (10 + SmoothedMasks)},
       VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_SAMPLER, FrameSlots * WrapModes * WrapModes},
       VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, FrameSlots * TextureLimit},
       VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, FrameSlots * SkyPass::PictureCount},
@@ -202,7 +209,8 @@ bool MaskPass::create_pipelines() {
        {kAmbientRays, kShadowSmooth, kShadowFinish},
        {kReflection},
        {kWaterSurface, kWater},
-       {kLightRays, kLightSmooth, kLightFinish}}};
+       {kLightRays, kLightSmooth, kLightFinish},
+       {kLavaRays, kLavaSmooth, kLavaFinish}}};
   for (uint32_t mask = 0; mask < MaskCount; ++mask) {
     for (size_t i = 0; i < PassCount && !shaders[mask][i].empty(); ++i) {
       if (!create_pipeline(shaders[mask][i], mask, m_pipelines[mask][i])) {
@@ -338,7 +346,7 @@ void MaskPass::read_timer(uint32_t slot) {
       total += elapsed;
     }
     constexpr std::array<Timing, MaskCount> Timings{Timing::Shadow, Timing::Ambient, Timing::Reflection,
-                                                    Timing::Water, Timing::Light};
+                                                    Timing::Water, Timing::Light, Timing::Lava};
     add_timing(Timings[mask], total);
     ++m_stats[mask].timed;
   }
@@ -397,7 +405,8 @@ bool MaskPass::record(const FrameContext& context, SceneBuilder& scene, bool bui
   read_timer(slot);
   m_probes.collect(slot);
   const uint32_t wanted = SharedTargets | (masks[WaterMask] ? 1u << WaterTarget : 0u) |
-                          (masks[LightMask] ? 1u << LightTracedTarget | 1u << LightSmoothedTarget : 0u);
+                          (masks[LightMask] ? 1u << LightTracedTarget | 1u << LightSmoothedTarget : 0u) |
+                          (masks[LavaMask] ? 1u << LavaTracedTarget : 0u);
   const bool usable = m_ready && built && create_targets(commands, width, height, wanted);
   for (uint32_t mask = 0; mask < MaskCount; ++mask) {
     if (!usable || !masks[mask]) {
@@ -420,7 +429,7 @@ bool MaskPass::record(const FrameContext& context, SceneBuilder& scene, bool bui
   const std::array<VkImageView, 3> views{context.session.image(DepthImage).view, m_targets[0].view, m_targets[1].view};
   static_assert(DepthBinding + views.size() == ResultBinding);
   std::array<VkDescriptorImageInfo, views.size() + SmoothedMasks> images{};
-  std::array<VkWriteDescriptorSet, views.size() + 8> writes{};
+  std::array<VkWriteDescriptorSet, views.size() + 9> writes{};
   writes[0] = {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
                .pNext = &sceneInfo,
                .dstSet = set,
@@ -441,7 +450,7 @@ bool MaskPass::record(const FrameContext& context, SceneBuilder& scene, bool bui
                      .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
                      .pImageInfo = &images[i]};
   }
-  std::array<VkDescriptorImageInfo, 6> extras{};
+  std::array<VkDescriptorImageInfo, 7> extras{};
   uint32_t extraCount = 0;
   const auto add_extra = [&](uint32_t binding, VkImageView view) {
     extras[extraCount] = {.imageView = view, .imageLayout = VK_IMAGE_LAYOUT_GENERAL};
@@ -464,6 +473,9 @@ bool MaskPass::record(const FrameContext& context, SceneBuilder& scene, bool bui
     add_extra(LightTracedBinding, m_targets[LightTracedTarget].view);
     add_extra(LightSmoothedBinding, m_targets[LightSmoothedTarget].view);
     add_extra(LightBinding, context.session.image(outputs[LightMask]).view);
+  }
+  if (masks[LavaMask]) {
+    add_extra(LavaTracedBinding, m_targets[LavaTracedTarget].view);
   }
   m_device.UpdateDescriptorSets(m_device.handle, static_cast<uint32_t>(views.size()) + 2 + extraCount, writes.data(),
                                 0, nullptr);

@@ -1,4 +1,3 @@
-const uint LIT_SHIFT = 16;
 const float LIGHT_GAP = 3.0;
 
 float find_blocker(vec3 origin, vec3 direction, float near, float far, uint mask) {

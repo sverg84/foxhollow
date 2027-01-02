@@ -176,7 +176,8 @@ set(FOXHOLLOW_SHADER_DIR ${CMAKE_BINARY_DIR}/generated/shaders)
 file(MAKE_DIRECTORY ${FOXHOLLOW_SHADER_DIR})
 foreach (FOXHOLLOW_SHADER ambient_rays:kAmbientRays shadow_rays:kShadowRays shadow_smooth:kShadowSmooth shadow_finish:kShadowFinish
         reflection:kReflection water_surface:kWaterSurface water:kWater
-        light_rays:kLightRays light_smooth:kLightSmooth light_finish:kLightFinish light_probe:kLightProbe oracle_rays:kOracleRays
+        light_rays:kLightRays light_smooth:kLightSmooth light_finish:kLightFinish light_probe:kLightProbe lava_rays:kLavaRays lava_smooth:kLavaSmooth
+        lava_finish:kLavaFinish oracle_rays:kOracleRays
         audit_primary:kAuditPrimary audit_mirror:kAuditMirror sky_vertex:kSkyVertex:sky.vert sky_fragment:kSkyFragment:sky.frag)
     string(REPLACE ":" ";" FOXHOLLOW_SHADER ${FOXHOLLOW_SHADER})
     list(GET FOXHOLLOW_SHADER 0 FOXHOLLOW_SHADER_NAME)
@@ -197,6 +198,7 @@ foreach (FOXHOLLOW_SHADER ambient_rays:kAmbientRays shadow_rays:kShadowRays shad
             ${CMAKE_CURRENT_SOURCE_DIR}/port/shaders/filter_common.glsl
             ${CMAKE_CURRENT_SOURCE_DIR}/port/shaders/light_common.glsl
             ${CMAKE_CURRENT_SOURCE_DIR}/port/shaders/light_trace.glsl
+            ${CMAKE_CURRENT_SOURCE_DIR}/port/shaders/lava_common.glsl
             ${CMAKE_CURRENT_SOURCE_DIR}/port/shaders/rounded.glsl
             ${CMAKE_CURRENT_SOURCE_DIR}/port/shaders/audit_common.glsl
             VERBATIM)

@@ -146,6 +146,7 @@ int fhVkSceneWaterBounds(const void* block, float* low, float* high);
 void fhVkSceneSetWater(const FhVkWater* water);
 void fhVkSceneAnimate(void (*animate)(const void* source, FhVkSurface* surface));
 void fhVkSceneLightTerrain(void (*light)(const FhVkSurface* surface, const float* offset, FhVkSurfaceLights* out));
+int fhVkSceneLava(void);
 void fhVkSceneSetLights(const FhVkLight* lights, uint32_t count, float brightness);
 void fhVkSceneSetProbes(const FhVkProbe* probes, uint32_t count);
 int fhVkProbeResult(uint32_t id, float* share);

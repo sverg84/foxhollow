@@ -13,8 +13,9 @@ enum class Mask : uint32_t {
   Reflection,
   Water,
   Light,
+  Lava,
 };
-inline constexpr uint32_t MaskCount = 5;
+inline constexpr uint32_t MaskCount = 6;
 inline constexpr uint32_t SmoothedMasks = 2;
 
 struct MaskView {
@@ -91,7 +92,7 @@ private:
   ProbeBuffers m_probes;
   SkyPass m_sky;
   std::array<VkDescriptorSet, FrameSlots> m_sets{};
-  std::array<Target, 5> m_targets{};
+  std::array<Target, 6> m_targets{};
   uint32_t m_width = 0;
   uint32_t m_height = 0;
   VkQueryPool m_queries = VK_NULL_HANDLE;

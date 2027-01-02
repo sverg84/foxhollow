@@ -1,0 +1,45 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+#define RESULT_ACCESS
+#include "shadow_common.glsl"
+#include "filter_common.glsl"
+#include "light_common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+void main() {
+  const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+  const ivec2 size = imageSize(scene_depth);
+  if (any(greaterThanEqual(pixel, size))) {
+    return;
+  }
+  const vec2 own = imageLoad(smoothed, pixel).xy;
+  const float share = own.y;
+  if (share <= 0.0) {
+    return;
+  }
+  float seen = own.x;
+  if (params.filtered != 0u) {
+    const vec3 center = view_position(pixel, size).xyz;
+    const vec3 normal = unpack_normal(imageLoad(traced, pixel).zw);
+    const float reach = surface_bias(center.z);
+    float sum = 0.0;
+    float total = 0.0;
+    for (int y = -6; y <= 6; y += 4) {
+      for (int x = -6; x <= 6; x += 4) {
+        const ivec2 at = clamp(pixel + ivec2(x, y), ivec2(0), size - 1);
+        const vec2 value = imageLoad(smoothed, at).xy;
+        if (value.y <= 0.0 || !same_surface(at, size, center, normal, reach)) {
+          continue;
+        }
+        sum += value.x;
+        total += 1.0;
+      }
+    }
+    seen = total > 0.0 ? sum / total : seen;
+  }
+  const vec4 light = imageLoad(light_result, pixel);
+  imageStore(light_result, pixel,
+             vec4(light.rgb + params.lights.lava_color * share * seen * params.lights.brightness, light.a));
+}

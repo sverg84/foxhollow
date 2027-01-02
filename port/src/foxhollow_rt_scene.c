@@ -669,7 +669,7 @@ void fhRtRenderSceneShadows(void)
     s32 mapType;
     int outdoors;
     const int shadows = fhRtShadows();
-    const int lights = sLightCount != 0;
+    const int lights = sLightCount != 0 ? 1 : fhRtLights() && fhVkSceneLava() ? -1 : 0;
     sLightCount = 0;
     fhRtSetSunShadowScale(1.0f);
     fhRtSetLightsDrawn(0);

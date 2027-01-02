@@ -117,7 +117,9 @@ struct Params {
   let haze = params.fog_color.rgb * fog;
   let clear = 1.0 - fog;
   let base = clamp((textureLoad(scene_color, pixel, 0).rgb - haze) / max(clear, 0.05), vec3f(0.0), vec3f(1.0));
-  let albedo = base * min(0.7 / max(max(base.r, max(base.g, base.b)), 1e-3), 3.0);
+  let brightest = max(base.r, max(base.g, base.b));
+  let own = select(base, max(base, vec3f(brightest * 0.5)), params.has_lights == 2u);
+  let albedo = own * min(0.7 / max(brightest, 1e-3), 3.0);
   let added = light.rgb * albedo * clear;
   if (params.show_mask == 4u) {
     return vec4f(added, 0.0);
@@ -356,6 +358,7 @@ extern "C" void fhRtDrawMasks(const FhRtView* view, int outdoors, int shadows, i
   const bool showReflection = drawReflection && (debug == DebugReflection || debug == DebugReflectionMatch);
   const bool drawWater = fhRtWaterDrawn() != 0;
   const bool drawLight = lights != 0;
+  const bool drawLava = drawLight && fhVkSceneLava() != 0;
   if (!drawShadow && !drawAmbient && !drawReflection && !drawWater && !drawLight) {
     return;
   }
@@ -405,6 +408,9 @@ extern "C" void fhRtDrawMasks(const FhRtView* view, int outdoors, int shadows, i
     auto& mask = masks[static_cast<size_t>(vk::Mask::Light)].emplace(base);
     mask.rays = debug == DebugLightReference ? LightReferenceRays : 1u;
     mask.filtered = debug != DebugLightReference && debug != DebugLightRaw;
+    if (drawLava) {
+      masks[static_cast<size_t>(vk::Mask::Lava)] = mask;
+    }
   }
   vk::MaskImages outputs{ShadowImage, AmbientImage};
   std::vector<vk::ImageSpec> images{{wgpu::TextureFormat::R32Float, vk::ImageFlow::ToVulkan},
@@ -474,7 +480,7 @@ extern "C" void fhRtDrawMasks(const FhRtView* view, int outdoors, int shadows, i
                             : drawLight && debug == DebugLights ? ShowLights
                                              : 0u,
                 .hasReflection = drawReflection ? 1u : 0u,
-                .hasLights = drawLight ? 1u : 0u};
+                .hasLights = !drawLight ? 0u : drawLava ? 2u : 1u};
   Payload payload{.id = ++sFrameId,
                   .params = gfx::push_uniform(reinterpret_cast<const uint8_t*>(&params), sizeof(params)),
                   .lightImage = drawLight ? outputs[static_cast<size_t>(vk::Mask::Light)] : 0u};
@@ -489,7 +495,7 @@ extern "C" void fhRtDrawMasks(const FhRtView* view, int outdoors, int shadows, i
     }
   }
   if (gfx::push_custom_draw(sDrawType, &payload, sizeof(payload))) {
-    fhRtSetLightsDrawn(drawLight);
+    fhRtSetLightsDrawn(lights > 0);
     if (drawShadow) {
       fhRtSetSunShadowScale(1.f - fhRtSunPresence());
     }

@@ -17,6 +17,7 @@ enum class Timing : size_t {
   Reflection,
   Water,
   Light,
+  Lava,
   Count,
 };
 inline constexpr size_t TimingCount = static_cast<size_t>(Timing::Count);

@@ -1,0 +1,38 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+#include "shadow_common.glsl"
+#include "filter_common.glsl"
+#include "lava_common.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+void main() {
+  const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+  const ivec2 size = imageSize(scene_depth);
+  if (any(greaterThanEqual(pixel, size))) {
+    return;
+  }
+  const vec2 own = imageLoad(lava_traced, pixel).xy;
+  if (own.x <= 0.0 || params.filtered == 0u) {
+    imageStore(smoothed, pixel, vec4(own.y, own.x, 0.0, 0.0));
+    return;
+  }
+  const vec3 center = view_position(pixel, size).xyz;
+  const vec3 normal = unpack_normal(imageLoad(traced, pixel).zw);
+  const float reach = surface_bias(center.z);
+  float seen = 0.0;
+  float total = 0.0;
+  for (int y = -2; y < 2; ++y) {
+    for (int x = -2; x < 2; ++x) {
+      const ivec2 at = clamp(pixel + ivec2(x, y), ivec2(0), size - 1);
+      const vec2 value = imageLoad(lava_traced, at).xy;
+      if (value.x <= 0.0 || !same_surface(at, size, center, normal, reach)) {
+        continue;
+      }
+      seen += value.y;
+      total += 1.0;
+    }
+  }
+  imageStore(smoothed, pixel, vec4(total > 0.0 ? seen / total : own.y, own.x, 0.0, 0.0));
+}

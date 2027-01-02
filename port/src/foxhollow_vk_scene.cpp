@@ -27,6 +27,15 @@ constexpr float ProjectionTolerance = 1e-3f;
 constexpr uint32_t WorldSpace = UINT32_MAX;
 constexpr uint32_t VisibleAlpha = 128;
 constexpr uint32_t AlphaMask = 0xff000000u;
+constexpr float LavaRed = 0.8f;
+constexpr float LavaGreenLow = 0.45f;
+constexpr float LavaGreenHigh = 0.7f;
+constexpr float LavaBlue = 0.03f;
+constexpr float LavaFlatness = 0.9f;
+constexpr float LavaFill = 0.6f;
+constexpr float LavaSlack = 2.f;
+constexpr float LavaNear = 10000.f;
+constexpr int LavaSplits = 3;
 
 struct Matrix {
   float m[3][4]{};
@@ -44,6 +53,7 @@ struct BlockPart {
   std::vector<Surface> surfaces;
   std::vector<FhVkSurface> sources;
   std::optional<Bounds> floor;
+  std::vector<LavaPatch> lava;
 };
 
 using Block = std::array<BlockPart, FH_VK_PART_COUNT>;
@@ -145,6 +155,7 @@ struct State {
   std::unordered_map<const void*, Block> blocks;
   std::unordered_map<uint64_t, Tracked> tracked;
   std::unordered_map<TextureKey, TrackedTexture, TextureHash> textures;
+  std::unordered_map<uint64_t, std::array<float, 3>> lavaColors;
   std::unordered_set<uint64_t> placed;
   std::unordered_map<uint64_t, uint32_t> lightings;
   std::optional<LastShade> lastShade;
@@ -328,6 +339,198 @@ void load_textures() {
   }
   std::erase_if(sScene.textures,
                 [](const auto& entry) { return entry.second.seen + DynamicFrames < sScene.frame; });
+}
+
+std::array<float, 3> find_lava_color(const TextureKey& key) {
+  const auto bytes = key.data == nullptr ? std::span<const uint8_t>{}
+                                         : aurora::gx::texture_bytes(key.data, key.width, key.height, key.format);
+  if (bytes.empty()) {
+    return {};
+  }
+  const auto [it, inserted] = sScene.lavaColors.try_emplace(XXH3_64bits(bytes.data(), bytes.size()));
+  if (inserted) {
+    const auto pixels = aurora::gx::decode_texture(key.data, key.width, key.height, key.format);
+    std::array<double, 3> sum{};
+    for (size_t i = 0; i + 3 < pixels.size(); i += 4) {
+      for (size_t channel = 0; channel < 3; ++channel) {
+        sum[channel] += pixels[i + channel];
+      }
+    }
+    std::array<float, 3> mean{};
+    for (size_t channel = 0; channel < 3 && !pixels.empty(); ++channel) {
+      mean[channel] = static_cast<float>(sum[channel] * 4.0 / static_cast<double>(pixels.size()) / 255.0);
+    }
+    if (mean[0] > LavaRed && mean[1] > LavaGreenLow && mean[1] < LavaGreenHigh && mean[2] < LavaBlue) {
+      it->second = {mean[0], mean[1] * mean[1] / mean[0], mean[2]};
+    }
+  }
+  return it->second;
+}
+
+using Point = std::array<float, 3>;
+
+Point subtract(const Point& a, const Point& b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
+
+Point cross(const Point& a, const Point& b) {
+  return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+}
+
+float dot(const Point& a, const Point& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+
+Point scale(const Point& a, float by) { return {a[0] * by, a[1] * by, a[2] * by}; }
+
+void split_lava(const std::vector<std::array<Point, 3>>& triangles, const Point& color, int depth,
+                std::vector<LavaPatch>& out) {
+  Point sum{};
+  double area = 0.0;
+  Bounds bounds;
+  for (const auto& corners : triangles) {
+    const Point face = cross(subtract(corners[2], corners[0]), subtract(corners[1], corners[0]));
+    area += std::sqrt(dot(face, face));
+    for (size_t axis = 0; axis < 3; ++axis) {
+      sum[axis] += face[axis];
+      for (const auto& corner : corners) {
+        bounds.low[axis] = std::min(bounds.low[axis], corner[axis]);
+        bounds.high[axis] = std::max(bounds.high[axis], corner[axis]);
+      }
+    }
+  }
+  const float length = std::sqrt(dot(sum, sum));
+  if (length < 1.f) {
+    return;
+  }
+  const Point z = scale(sum, 1.f / length);
+  const Point across = std::abs(z[1]) > 0.95f ? Point{1.f, 0.f, 0.f} : cross({0.f, 1.f, 0.f}, z);
+  const Point flat = subtract(across, scale(z, dot(across, z)));
+  const Point x = scale(flat, 1.f / std::sqrt(dot(flat, flat)));
+  const Point y = cross(z, x);
+  const std::array axes{x, y, z};
+  Point low{INFINITY, INFINITY, INFINITY};
+  Point high{-INFINITY, -INFINITY, -INFINITY};
+  for (const auto& corners : triangles) {
+    for (const auto& corner : corners) {
+      for (size_t axis = 0; axis < 3; ++axis) {
+        const float value = dot(corner, axes[axis]);
+        low[axis] = std::min(low[axis], value);
+        high[axis] = std::max(high[axis], value);
+      }
+    }
+  }
+  const float covered = 2.f * (high[0] - low[0]) * (high[1] - low[1]);
+  if (depth < LavaSplits && (length < area * LavaFlatness || area < covered * LavaFill)) {
+    size_t axis = 0;
+    for (size_t i = 1; i < 3; ++i) {
+      if (bounds.high[i] - bounds.low[i] > bounds.high[axis] - bounds.low[axis]) {
+        axis = i;
+      }
+    }
+    const float middle = (bounds.low[axis] + bounds.high[axis]) * 0.5f;
+    for (const float side : {1.f, -1.f}) {
+      std::vector<std::array<Point, 3>> kept;
+      for (const auto& corners : triangles) {
+        std::vector<Point> polygon;
+        for (size_t i = 0; i < 3; ++i) {
+          const Point& a = corners[i];
+          const Point& b = corners[(i + 1) % 3];
+          const float da = (a[axis] - middle) * side;
+          const float db = (b[axis] - middle) * side;
+          if (da >= 0.f) {
+            polygon.push_back(a);
+          }
+          if ((da > 0.f && db < 0.f) || (da < 0.f && db > 0.f)) {
+            const float share = da / (da - db);
+            polygon.push_back({a[0] + (b[0] - a[0]) * share, a[1] + (b[1] - a[1]) * share, a[2] + (b[2] - a[2]) * share});
+          }
+        }
+        for (size_t i = 2; i < polygon.size(); ++i) {
+          kept.push_back({polygon[0], polygon[i - 1], polygon[i]});
+        }
+      }
+      split_lava(kept, color, depth + 1, out);
+    }
+    return;
+  }
+  const float height = (low[2] + high[2]) * 0.5f;
+  LavaPatch patch{.place = {.u = scale(x, high[0] - low[0]),
+                            .v = scale(y, high[1] - low[1]),
+                            .slack = (high[2] - low[2]) * 0.5f + LavaSlack},
+                  .color = color};
+  for (size_t axis = 0; axis < 3; ++axis) {
+    patch.place.corner[axis] = x[axis] * low[0] + y[axis] * low[1] + z[axis] * height;
+  }
+  out.push_back(patch);
+}
+
+bool join_lava(LavaPatch& a, const LavaPatch& b) {
+  const auto near = [](float left, float right) { return std::abs(left - right) <= LavaSlack; };
+  const auto& first = a.place;
+  const auto& second = b.place;
+  if (a.color != b.color || !near(first.corner[1], second.corner[1]) || !near(first.u[0], dot(first.u, first.u) / std::max(first.u[0], 1.f)) ||
+      !near(second.u[0], dot(second.u, second.u) / std::max(second.u[0], 1.f)) || first.v[2] * second.v[2] <= 0.f) {
+    return false;
+  }
+  if (near(first.corner[0], second.corner[0]) && near(first.u[0], second.u[0])) {
+    if (near(first.corner[2] + first.v[2], second.corner[2])) {
+      a.place.v[2] += second.v[2];
+      return true;
+    }
+    if (near(second.corner[2] + second.v[2], first.corner[2])) {
+      a.place.corner[2] = second.corner[2];
+      a.place.v[2] += second.v[2];
+      return true;
+    }
+  }
+  if (near(first.corner[2], second.corner[2]) && near(first.v[2], second.v[2])) {
+    if (near(first.corner[0] + first.u[0], second.corner[0])) {
+      a.place.u[0] += second.u[0];
+      return true;
+    }
+    if (near(second.corner[0] + second.u[0], first.corner[0])) {
+      a.place.corner[0] = second.corner[0];
+      a.place.u[0] += second.u[0];
+      return true;
+    }
+  }
+  return false;
+}
+
+void place_lava() {
+  auto& patches = sScene.scene->lava;
+  bool joined = true;
+  while (joined) {
+    joined = false;
+    for (size_t i = 0; i < patches.size(); ++i) {
+      for (size_t j = i + 1; j < patches.size();) {
+        if (join_lava(patches[i], patches[j])) {
+          patches.erase(patches.begin() + static_cast<ptrdiff_t>(j));
+          joined = true;
+        } else {
+          ++j;
+        }
+      }
+    }
+  }
+  const Point eye{sScene.inverseView.m[0][3], sScene.inverseView.m[1][3], sScene.inverseView.m[2][3]};
+  const auto importance = [&eye](const LavaPatch& patch) {
+    const auto& place = patch.place;
+    const Point from = subtract(eye, place.corner);
+    const float us = dot(place.u, place.u);
+    const float vs = dot(place.v, place.v);
+    const float a = std::clamp(dot(from, place.u) / std::max(us, 1.f), 0.f, 1.f);
+    const float b = std::clamp(dot(from, place.v) / std::max(vs, 1.f), 0.f, 1.f);
+    const Point away = subtract(subtract(from, scale(place.u, a)), scale(place.v, b));
+    return std::sqrt(us * vs) / (dot(away, away) + LavaNear);
+  };
+  if (patches.size() > LavaLimit) {
+    std::ranges::sort(patches, std::ranges::greater{}, importance);
+    patches.resize(LavaLimit);
+  }
+  auto& table = sScene.scene->lights;
+  table.lavaCount = static_cast<uint32_t>(patches.size());
+  for (size_t i = 0; i < patches.size(); ++i) {
+    table.lava[i] = patches[i].place;
+    table.lavaColor = patches[i].color;
+  }
 }
 
 bool changes_shape(const void* positionArray, const Mesh& mesh) {
@@ -856,6 +1059,7 @@ void print_stats() {
     print_mask("reflections", sScene.masks->stats(Mask::Reflection));
     print_mask("water", sScene.masks->stats(Mask::Water));
     print_mask("lights", sScene.masks->stats(Mask::Light));
+    print_mask("lava", sScene.masks->stats(Mask::Lava));
   }
   for (size_t i = 0; i < TimingCount; ++i) {
     const auto timing = static_cast<Timing>(i);
@@ -921,6 +1125,7 @@ SceneHash hash_scene(const Scene& scene) {
   }
   hash.lights = hash_data(scene.lighting, XXH3_64bits(&scene.lights, offsetof(LightTable, lights) +
                                                                         scene.lights.count * sizeof(Light)));
+  hash.lights = XXH3_64bits_withSeed(scene.lights.lava.data(), scene.lights.lavaCount * sizeof(Lava), hash.lights);
   const auto& environment = scene.environment;
   hash.sky = hash_key(environment.waves, hash_key(environment.clouds, hash_key(environment.gradient, 0)));
   hash.sky = hash_value(environment.tint, hash.sky);
@@ -1240,6 +1445,8 @@ extern "C" void fhVkSceneSetSky(const FhVkSky* sky) {
   environment.cloudOffset = {sky->cloudOffset[0], sky->cloudOffset[1]};
 }
 
+extern "C" int fhVkSceneLava(void) { return sScene.scene && sScene.scene->lights.lavaCount != 0; }
+
 extern "C" void fhVkSceneSetLights(const FhVkLight* lights, uint32_t count, float brightness) {
   if (!sScene.scene) {
     return;
@@ -1251,6 +1458,7 @@ extern "C" void fhVkSceneSetLights(const FhVkLight* lights, uint32_t count, floa
   table.ambient = std::max({color[0], color[1], color[2]});
   static_assert(sizeof(FhVkLight) == sizeof(Light));
   std::memcpy(table.lights.data(), lights, table.count * sizeof(Light));
+  place_lava();
 }
 
 extern "C" void fhVkSceneSetProbes(const FhVkProbe* probes, uint32_t count) {
@@ -1312,6 +1520,18 @@ extern "C" void fhVkSceneAddBlock(const void* key, uint32_t part, const FhVkTria
                 .blend = in.blend});
     read_layers(surface, in);
     block.sources.push_back(in);
+    if (part == FH_VK_TERRAIN && in.layers[1].texture.data == nullptr) {
+      const auto color = find_lava_color(surface.texture);
+      if (color[0] > 0.f) {
+        surface.flags |= SurfaceLava;
+        std::vector<std::array<Point, 3>> triangles(in.triangleCount);
+        for (uint32_t i = 0; i < in.triangleCount * 3; ++i) {
+          const float* corner = &positions[(in.firstTriangle * 3 + i) * 3];
+          triangles[i / 3][i % 3] = {corner[0], corner[1], corner[2]};
+        }
+        split_lava(triangles, color, 0, block.lava);
+      }
+    }
     for (const auto& texture : {surface.texture, surface.layerTexture}) {
       if (const auto it = sScene.textures.find(texture); it != sScene.textures.end()) {
         it->second.due = 0;
@@ -1379,6 +1599,10 @@ extern "C" void fhVkSceneAddInstance(const void* key, float x, float y, float z)
       if (sScene.shading && sScene.light != nullptr) {
         surface.lighting = light_terrain(block.sources[i], {x, y, z});
       }
+    }
+    for (auto patch : block.lava) {
+      patch.place.corner = {patch.place.corner[0] + x, patch.place.corner[1] + y, patch.place.corner[2] + z};
+      sScene.scene->lava.push_back(patch);
     }
     if (block.floor) {
       auto& floor = sScene.floors.emplace_back(*block.floor);

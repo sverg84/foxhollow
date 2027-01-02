@@ -5,6 +5,7 @@
 #define RESULT_ACCESS readonly
 #include "trace_common.glsl"
 #include "light_common.glsl"
+#include "lava_common.glsl"
 
 #define BLOCKER_FLAGS gl_RayFlagsNoneEXT
 #define RUN_BLOCKER_QUERY(query) RUN_QUERY(query)
@@ -168,6 +169,19 @@ vec3 light_visibility(vec3 origin, Exact exact, ivec2 pixel, uint index, uint li
   return visible;
 }
 
+float find_lava(vec3 origin, Exact exact, vec2 point) {
+  const vec3 side =
+      normalize(cross(exact.normal, abs(exact.normal.y) > 0.95 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0)));
+  const vec3 up = cross(side, exact.normal);
+  const float angle = point.y * 6.2831853;
+  const vec3 direction = (side * cos(angle) + up * sin(angle)) * sqrt(point.x) + exact.normal * sqrt(1.0 - point.x);
+  Hit hit = trace(origin, direction, FAR, MASK_TERRAIN | MASK_OBJECT, gl_RayFlagsNoneEXT);
+  if (hit.distance >= 0.0 && (hit.flags & FLAG_LAVA) == 0u && exact.curved) {
+    hit = trace(origin + exact.lift, direction, FAR, MASK_TERRAIN | MASK_OBJECT, gl_RayFlagsNoneEXT);
+  }
+  return hit.distance >= 0.0 && (hit.flags & FLAG_LAVA) != 0u ? 1.0 : 0.0;
+}
+
 vec4 finish_light(uint lit, vec3 total, vec3 visible) {
   if (lit == LIT_ADDED) {
     return vec4(visible * params.lights.brightness, 1.0);
@@ -222,11 +236,13 @@ void main() {
   }
   vec4 sum = vec4(0.0);
   vec3 total = vec3(0.0);
+  const bool heated = params.lights.lava_count != 0u && lit != LIT_NONE && (exact.flags & FLAG_LAVA) == 0u;
   for (uint i = first; i < first + RAYS_PER_STEP; ++i) {
     if (audit.kind == AUDIT_SHADOW) {
       sum.x += shade_sun(origin, exact, audit_sample(pixel, i, 0u), indoors);
     } else if (audit.kind == AUDIT_LIGHTS) {
       sum.xyz += light_visibility(origin, exact, pixel, i, lit, total);
+      sum.w += heated ? find_lava(origin, exact, audit_sample(pixel, i, 99u)) : 0.0;
     } else {
       sum.xyz += occlude(origin, exact.normal, audit_sample(pixel, i, 0u));
     }
@@ -249,10 +265,13 @@ void main() {
       const vec3 energy = light_energy(params.lights.items[i], position, normal, raw_lit == LIT_ADDED);
       raw_total += raw_lit == LIT_ADDED ? energy : vec3(strongest(energy));
     }
+    const vec3 lava = params.lights.lava_color * params.lights.brightness;
+    const vec2 raw_lava = params.lights.lava_count != 0u ? imageLoad(lava_traced, pixel).xy : vec2(0.0);
+    const vec4 exact_lava = vec4(lava * audit.values[slot + 1].w / float(audit.steps * RAYS_PER_STEP), 0.0);
     const vec4 raw = raw_lit == LIT_NONE ? vec4(0.0, 0.0, 0.0, 1.0)
                                          : finish_light(raw_lit, raw_total, raw_total * imageLoad(light_traced, pixel).rgb);
-    out_value.xyz = vec3(light_value(imageLoad(light_result, pixel)), light_value(finish_light(lit, total, mean)),
-                         light_value(raw));
+    out_value.xyz = vec3(light_value(imageLoad(light_result, pixel)), light_value(finish_light(lit, total, mean) + exact_lava),
+                         light_value(raw + vec4(lava * raw_lava.x * raw_lava.y, 0.0)));
   } else {
     const float fade = 1.0 - smoothstep(BIAS_FADE_START, BIAS_FADE_END, surface_bias(center.z) / params.radius);
     out_value.xyz = vec3(imageLoad(results[1], pixel).x, 1.0 - mean.x * fade, imageLoad(traced, pixel).x);
