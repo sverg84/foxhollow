@@ -471,7 +471,9 @@ bool SceneBuilder::build(const FrameContext& context, const Scene& scene) {
                                   .layerTexture = m_textures.index(surface.layerTexture),
                                   .blend = surface.blend,
                                   .layerScroll = surface.layerScroll,
-                                  .shineTexture = m_textures.index(surface.shineTexture)};
+                                  .shineTexture = m_textures.index(surface.shineTexture),
+                                  .swaps = surface.swaps,
+                                  .tint = surface.tint};
       std::memcpy(&records[firstRecord++], &record, sizeof(record));
       counts.alphaGeometries += part.opaque ? 0 : 1;
     }

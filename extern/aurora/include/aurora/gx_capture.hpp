@@ -80,6 +80,7 @@ struct CapturedLayer {
   uint32_t textureFormat = 0;
   uint8_t wrapS = 0;
   uint8_t wrapT = 0;
+  uint8_t swap[3]{0, 1, 2};
   float uvMatrix[2][3]{{1.f, 0.f, 0.f}, {0.f, 1.f, 0.f}};
 };
 
@@ -108,6 +109,7 @@ struct CapturedDraw {
   uint32_t textureFormat = 0;
   uint8_t wrapS = 0;
   uint8_t wrapT = 0;
+  uint8_t swap[3]{0, 1, 2};
   float uvMatrix[2][3]{{1.f, 0.f, 0.f}, {0.f, 1.f, 0.f}};
   CapturedLayer layer;
   const CapturedShading* shading = nullptr;

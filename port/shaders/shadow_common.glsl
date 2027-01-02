@@ -29,6 +29,8 @@ struct Geometry {
   uint blend;
   vec2 layer_scroll;
   uint shine_texture;
+  uint swaps;
+  uint tint;
   uint pad;
 };
 

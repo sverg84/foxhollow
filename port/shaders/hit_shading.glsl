@@ -63,6 +63,8 @@ const uint FLAG_LAMPLIT = 128;
 const uint FLAG_HULL = 1 << 19;
 const uint FLAG_HEATED = 1 << 21;
 const uint LAYER_WRAP_SHIFT = 12;
+const uint SWAP_NONE = 0x24;
+const uint SWAP_LAYER_SHIFT = 6;
 const uint BLEND_ADD = 4;
 const uint BLEND_MULTIPLY = 6;
 const uint BLEND_GLOW = 8;
@@ -262,6 +264,11 @@ vec3 light_terrain(Lighting lighting, vec3 position, vec3 normal, vec3 color, fl
                                     : color + total;
 }
 
+vec3 swap_color(vec4 color, uint swaps) {
+  const uint order = (swaps & 63u) ^ SWAP_NONE;
+  return order == SWAP_NONE ? color.rgb : vec3(color[order & 3u], color[order >> 2 & 3u], color[order >> 4 & 3u]);
+}
+
 vec2 heat_noise(vec2 uv) {
   return floor(read_image(params.environment.noise, params.environment.noise_wrap, uv).ar * 255.0 + 0.5) - 128.0;
 }
@@ -358,21 +365,25 @@ Material trace_masked(uint mask, vec3 origin, vec3 direction, float near, float 
   if (geometry.texture_index != NO_TEXTURE) {
     base = read_texture(geometry, triangle, weights);
   }
+  const vec3 paint = swap_color(base, geometry.swaps);
   const bool heated = (geometry.flags & FLAG_HEATED) != 0u && params.environment.haze != NO_TEXTURE &&
                       params.environment.noise != NO_TEXTURE;
   const bool layered = !heated && geometry.layer_texture != NO_TEXTURE && any(notEqual(geometry.layer_uvs, uvec2(0u)));
   const uint blend = geometry.blend & ~BLEND_LIT;
   vec3 layer = vec3(0.0);
-  vec3 surface = base.rgb;
+  vec3 shown_layer = vec3(0.0);
+  vec3 surface = paint;
   if (layered) {
     Coordinates uvs = Coordinates(geometry.layer_uvs);
     const vec2 uv = uvs.values[corners.x] * shares.x + uvs.values[corners.y] * shares.y +
                     uvs.values[corners.z] * shares.z + geometry.layer_scroll;
-    layer = read_image(geometry.layer_texture, geometry.flags >> LAYER_WRAP_SHIFT, uv).rgb;
+    const vec4 above = read_image(geometry.layer_texture, geometry.flags >> LAYER_WRAP_SHIFT, uv);
+    layer = above.rgb;
+    shown_layer = swap_color(above, geometry.swaps >> SWAP_LAYER_SHIFT);
     if ((geometry.blend & BLEND_LIT) != 0u) {
-      surface = blend == BLEND_ADD        ? min(base.rgb + layer, vec3(1.0))
-                : blend == BLEND_MULTIPLY ? base.rgb * layer
-                                          : mix(layer, base.rgb, base.a);
+      surface = blend == BLEND_ADD        ? min(paint + shown_layer, vec3(1.0))
+                : blend == BLEND_MULTIPLY ? paint * shown_layer
+                                          : mix(shown_layer, paint, base.a);
     }
   }
   material.color = surface * light;
@@ -382,7 +393,7 @@ Material trace_masked(uint mask, vec3 origin, vec3 direction, float near, float 
     material.color = heat_color(material.color, base.r, start);
   }
   if (shine > 0.0) {
-    material.color += shine * light * (lighting.shine_tinted != 0u ? base.rgb : vec3(1.0));
+    material.color += shine * light * (lighting.shine_tinted != 0u ? paint : vec3(1.0));
   }
 #ifdef AUDIT
   const vec3 local = a * shares.x + geometry.positions.values[corners.y] * shares.y +
@@ -399,10 +410,10 @@ Material trace_masked(uint mask, vec3 origin, vec3 direction, float near, float 
   material.layer = layer;
 #endif
   if (layered && (geometry.blend & BLEND_LIT) == 0u) {
-    material.color = blend == BLEND_ADD        ? material.color + layer
-                     : blend == BLEND_MULTIPLY ? material.color * layer
-                     : blend == BLEND_OVER     ? mix(layer, material.color, base.a)
-                                               : mix(layer, base.rgb, base.a * tint.a) * light;
+    material.color = blend == BLEND_ADD        ? material.color + shown_layer
+                     : blend == BLEND_MULTIPLY ? material.color * shown_layer
+                     : blend == BLEND_OVER     ? mix(shown_layer, material.color, base.a)
+                                               : mix(shown_layer, paint, base.a * tint.a) * light;
   }
   if (lighted && (geometry.flags & FLAG_CLOUDED) != 0u && params.environment.clouds != NO_TEXTURE) {
     const vec3 position = origin + direction * material.distance;
@@ -410,6 +421,10 @@ Material trace_masked(uint mask, vec3 origin, vec3 direction, float near, float 
                                                position.xz * CLOUD_SCALE + params.environment.cloud_offset).a;
   }
   material.color = min(material.color, vec3(1.0));
+  if (geometry.tint != 0u) {
+    const vec4 flash = unpackUnorm4x8(geometry.tint);
+    material.color = mix(material.color, flash.rgb, flash.a);
+  }
   if (complex && !object) {
     material.color = min(light_terrain(lighting, origin + direction * material.distance, material.normal, material.color,
                                        tint.a), vec3(1.0));

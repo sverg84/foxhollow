@@ -769,6 +769,8 @@ void shade_again(Surface& surface, const aurora::gx::CapturedShading& shading) {
   surface.shineTexture = last->surface.shineTexture;
 }
 
+uint32_t pack_swap(const uint8_t (&swap)[3]) { return (swap[0] | swap[1] << 2 | swap[2] << 4) ^ SwapNone; }
+
 void add_layer(Surface& surface, const aurora::gx::CapturedLayer& layer) {
   constexpr std::array<uint32_t, 4> Blends{0, BlendOver, BlendAdd, BlendMultiply};
   if (layer.blend == aurora::gx::LayerBlend::None) {
@@ -778,6 +780,7 @@ void add_layer(Surface& surface, const aurora::gx::CapturedLayer& layer) {
   surface.layerTexture = {layer.texture, layer.textureWidth, layer.textureHeight, layer.textureFormat};
   surface.layerScroll = {layer.uvMatrix[0][2], layer.uvMatrix[1][2]};
   surface.flags |= wrap_index(layer.wrapS, layer.wrapT) << SurfaceLayerWrapShift;
+  surface.swaps |= pack_swap(layer.swap) << SwapLayerShift;
 }
 
 uint32_t light_terrain(const FhVkSurface& source, const std::array<float, 3>& offset) {
@@ -796,6 +799,15 @@ uint32_t light_terrain(const FhVkSurface& source, const std::array<float, 3>& of
                       .fade = {in.attenuation[0], in.attenuation[1], in.attenuation[2]}});
   }
   return add_lighting({.kind = found.kind, .pixelCount = found.count}, lights);
+}
+
+uint32_t scale_color(uint32_t color, const float (&scale)[4]) {
+  uint32_t out = 0;
+  for (uint32_t channel = 0; channel < 4; ++channel) {
+    const float value = static_cast<float>(color >> (channel * 8) & 255u) * scale[channel];
+    out |= static_cast<uint32_t>(std::clamp(value, 0.f, 255.f) + 0.5f) << (channel * 8);
+  }
+  return out;
 }
 
 void add_draw(const CapturedDraw& draw) {
@@ -862,6 +874,8 @@ void add_draw(const CapturedDraw& draw) {
   std::memcpy(surface.uvMatrix.data(), draw.uvMatrix, sizeof(draw.uvMatrix));
   if (draw.shading != nullptr) {
     shade_again(surface, *draw.shading);
+    surface.swaps = pack_swap(draw.swap);
+    surface.tint = draw.tint[3] > 0.f ? scale_color(UINT32_MAX, draw.tint) : 0;
     add_layer(surface, draw.layer);
   }
   out.surface = find_or_add(object.surfaces, surface);
@@ -908,15 +922,6 @@ void capture_sky(const CapturedDraw& draw, void*) {
          place_uv(draw.fadeMatrix),
          vertex.color});
   }
-}
-
-uint32_t scale_color(uint32_t color, const float (&scale)[4]) {
-  uint32_t out = 0;
-  for (uint32_t channel = 0; channel < 4; ++channel) {
-    const float value = static_cast<float>(color >> (channel * 8) & 255u) * scale[channel];
-    out |= static_cast<uint32_t>(std::clamp(value, 0.f, 255.f) + 0.5f) << (channel * 8);
-  }
-  return out;
 }
 
 void capture_effect(const CapturedDraw& draw, void*) {
@@ -1120,7 +1125,7 @@ SceneHash hash_scene(const Scene& scene) {
     for (const auto& surface : instance.surfaces) {
       uint64_t seed = hash_key(surface.shineTexture,
                                hash_key(surface.layerTexture, hash_key(surface.texture, hash.surfaces)));
-      seed = hash_value(std::array{surface.flags, surface.alphaReference, surface.blend}, seed);
+      seed = hash_value(std::array{surface.flags, surface.alphaReference, surface.blend, surface.swaps, surface.tint}, seed);
       seed = hash_value(surface.layerScroll, hash_value(surface.uvMatrix, seed));
       hash.surfaces = hash_value(surface.lighting, hash_value(surface.ambient, seed));
     }

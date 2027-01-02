@@ -324,22 +324,32 @@ void find_shading(CapturedShading& out) noexcept {
   }
 }
 
+void find_tint(CapturedDraw& draw, const TevStage& stage, const auto& konst) noexcept {
+  const auto& color = stage.colorPass;
+  if (color.a == GX_CC_CPREV && color.b == GX_CC_KONST && color.c == GX_CC_A0 && color.d == GX_CC_ZERO) {
+    for (size_t channel = 0; channel < 3; ++channel) {
+      draw.tint[channel] = konst[channel];
+    }
+    draw.tint[3] = g_gxState.colorRegs[GX_TEVREG0][3];
+  }
+}
+
+void find_tints(CapturedDraw& draw) noexcept {
+  for (u32 i = 0; i < g_gxState.numTevStages; ++i) {
+    find_tint(draw, g_gxState.tevStages[i], resolve_konst(g_gxState.tevKColorSels[i], g_gxState.tevKAlphaSels[i]));
+  }
+}
+
 void find_fade(CapturedDraw& draw) noexcept {
   for (u32 i = 0; i < g_gxState.numTevStages; ++i) {
     const auto& stage = g_gxState.tevStages[i];
-    const auto& color = stage.colorPass;
     const auto& alpha = stage.alphaPass;
     const auto konst = resolve_konst(g_gxState.tevKColorSels[i], g_gxState.tevKAlphaSels[i]);
     if (alpha.a == GX_CA_ZERO && (alpha.b == GX_CA_APREV || alpha.b == GX_CA_TEXA) && alpha.c == GX_CA_KONST &&
         alpha.d == GX_CA_ZERO) {
       draw.opacity *= konst[3];
     }
-    if (color.a == GX_CC_CPREV && color.b == GX_CC_KONST && color.c == GX_CC_A0 && color.d == GX_CC_ZERO) {
-      for (size_t channel = 0; channel < 3; ++channel) {
-        draw.tint[channel] = konst[channel];
-      }
-      draw.tint[3] = g_gxState.colorRegs[GX_TEVREG0][3];
-    }
+    find_tint(draw, stage, konst);
     if (alpha.a == GX_CA_ZERO && alpha.b == GX_CA_KONST && alpha.c == GX_CA_TEXA && alpha.d == GX_CA_ZERO &&
         stage.alphaOp.outReg == GX_TEVREG0 && stage.texCoordId < MaxTexCoord) {
       const auto& generator = g_gxState.tcgs[stage.texCoordId];
@@ -391,6 +401,10 @@ GXAttr read_texture(T& out, const TevStage& stage) noexcept {
   out.textureFormat = texture.format();
   out.wrapS = static_cast<uint8_t>(texture.wrap_s());
   out.wrapT = static_cast<uint8_t>(texture.wrap_t());
+  const auto& swap = g_gxState.tevSwapTable[stage.tevSwapTex];
+  out.swap[0] = static_cast<uint8_t>(swap.red);
+  out.swap[1] = static_cast<uint8_t>(swap.green);
+  out.swap[2] = static_cast<uint8_t>(swap.blue);
   if (generator.type == GX_TG_MTX2x4 && generator.mtx >= GX_TEXMTX0 && generator.mtx <= GX_TEXMTX9) {
     const auto& matrix = g_gxState.texMtxs[(generator.mtx - GX_TEXMTX0) / 3];
     const Vec4<float>* rows[2] = {&matrix.m0, &matrix.m1};
@@ -591,6 +605,8 @@ void flush() noexcept {
     if (!g_gxState.depthUpdate) {
       find_fade(draw);
       find_scale(draw);
+    } else {
+      find_tints(draw);
     }
     if (shading.vertexColors) {
       color = find_attribute(GX_VA_CLR0, fmt);

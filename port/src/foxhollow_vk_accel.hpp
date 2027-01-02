@@ -35,6 +35,8 @@ inline constexpr uint32_t SurfaceLava = 1u << 20;
 inline constexpr uint32_t SurfaceHeated = 1u << 21;
 inline constexpr uint32_t LitNone = 3;
 inline constexpr uint32_t LitObject = 4;
+inline constexpr uint32_t SwapNone = 0x24;
+inline constexpr uint32_t SwapLayerShift = 6;
 inline constexpr uint32_t BlendAdd = 4;
 inline constexpr uint32_t BlendMultiply = 6;
 inline constexpr uint32_t BlendGlow = 8;
@@ -101,6 +103,8 @@ struct Surface {
   TextureKey shineTexture;
   uint32_t blend = 0;
   std::array<float, 2> layerScroll{};
+  uint32_t swaps = 0;
+  uint32_t tint = 0;
 
   bool operator==(const Surface&) const = default;
 };
@@ -230,9 +234,11 @@ struct GeometryRecord {
   uint32_t blend = 0;
   std::array<float, 2> layerScroll{};
   uint32_t shineTexture = 0;
+  uint32_t swaps = 0;
+  uint32_t tint = 0;
   uint32_t pad = 0;
 };
-static_assert(sizeof(GeometryRecord) == 128);
+static_assert(sizeof(GeometryRecord) == 136);
 
 struct EnvironmentRecord {
   std::array<float, 4> tint{};

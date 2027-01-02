@@ -70,6 +70,7 @@ extern ModelLightStruct* gModelLightList[FH_TEST_LIGHT_LIMIT];
 extern u8 gModelLightCount;
 extern u8 gMinimapEnabled;
 GameObject* Obj_GetPlayerObject(void);
+void Obj_SetModelColorOverrideRecursive(GameObject* obj, u8 red, u8 green, u8 blue, u8 alpha, u8 enabled);
 void warpToMap(int idx, s8 transType);
 int loadSaveGame(int slot, void* save);
 int trySaveGame(int slot);
@@ -128,6 +129,8 @@ typedef struct FhTestSpot {
   int hasPair;
   int pair[2];
   f32 shotTime;
+  int hasTint;
+  f32 tint[4];
   f32 area[4];
   char modes[FH_TEST_LIST_SIZE];
 } FhTestSpot;
@@ -193,6 +196,7 @@ static FhTestRate sCappedRate;
 static float sSamples[FH_TEST_SAMPLE_LIMIT];
 static int sSampleCount;
 static int sResizeFrame;
+static int sTinted;
 
 static GameObject* find_object(int dll) {
   int start = 0;
@@ -355,6 +359,8 @@ static int parse_spot(char** cursor) {
       ok = spot->hasMap = parse_int(value, &spot->map);
     } else if (strcmp(token, "pair") == 0) {
       ok = spot->hasPair = parse_pair(value, spot);
+    } else if (strcmp(token, "tint") == 0) {
+      ok = spot->hasTint = parse_floats(value, spot->tint, 4);
     } else if (strcmp(token, "modes") == 0) {
       ok = snprintf(spot->modes, sizeof(spot->modes), ",%s,", value) < (int)sizeof(spot->modes);
     } else if (strcmp(token, "area") == 0) {
@@ -725,6 +731,16 @@ static void update_size(void) {
   }
 }
 
+static void update_tint(void) {
+  GameObject* player = Obj_GetPlayerObject();
+  const int wanted = sSpot >= 0 && sSpot < sSpotCount && sSpots[sSpot].hasTint;
+  if (player != NULL && (wanted || sTinted)) {
+    const f32* tint = sSpots[sSpot].tint;
+    Obj_SetModelColorOverrideRecursive(player, (u8)tint[0], (u8)tint[1], (u8)tint[2], (u8)tint[3], (u8)wanted);
+    sTinted = wanted;
+  }
+}
+
 static void apply_mode(void) {
   const FhTestMode* mode = &sModes[sMode];
   int i;
@@ -1061,6 +1077,7 @@ void fhTestUpdate(void) {
   }
 
   update_size();
+  update_tint();
 
   switch (sState) {
   case FH_TEST_LOADING:
