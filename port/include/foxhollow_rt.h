@@ -35,15 +35,21 @@ void fhRtHideObject(struct GameObject* obj);
 enum {
   FH_RT_DRAW_ALL,
   FH_RT_DRAW_HULL,
-  FH_RT_DRAW_CHILDREN
+  FH_RT_DRAW_CHILDREN,
+  FH_RT_DRAW_SOLID,
+  FH_RT_DRAW_BLENDED
 };
 void fhRtSetDrawPart(int part);
 int fhRtDrawPart(void);
 void fhRtMarkObject(const struct GameObject* obj);
 int fhRtDrawsEarly(const struct GameObject* obj);
+int fhRtDrawsSolid(const struct GameObject* obj);
+int fhRtGlows(const struct GameObject* obj);
+int fhRtHasBlendedPart(const struct GameObject* obj);
 void fhRtAddHull(const struct GameObject* obj);
 int fhRtHullInView(void);
 int fhRtIsTraced(const struct GameObject* obj);
+void fhRtRecordDrawn(const struct GameObject* obj, int drawn);
 void fhRtObjectDrawn(const struct GameObject* obj, int drawn);
 void fhRtCaptureHiddenObjects(void);
 int fhRtReflectsObject(const struct GameObject* obj);

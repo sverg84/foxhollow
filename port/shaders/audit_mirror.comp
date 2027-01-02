@@ -94,7 +94,7 @@ void main() {
   const vec3 mirrored = mirrored_offset / plane;
   const mat3 viewer = mat3(1.0, 0.0, 0.0, 0.0, -1.0, 0.0, 0.0, 0.0, 1.0) * camera_frame();
   const Material hit =
-      trace_material(mirrored_eye, mirrored, plane + 0.01 + plane * 1e-5, FAR, true, viewer);
+      trace_masked(MASK_SEEN | MASK_GLOW, mirrored_eye, mirrored, plane + 0.01 + plane * 1e-5, FAR, true, viewer);
   const vec4 sky = hit.valid ? vec4(0.0, 0.0, 0.0, 1.0) : trace_sky(mirrored, viewer);
   const vec3 color = hit.valid ? hit.color * sun_shade(hit.position + hit.normal * 0.25, hit) : sky.rgb;
 

@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "dlls/objects/198_AnimatedObj.h"
 #include "game/objects/object.h"
 #include "main/camera_interface.h"
 #include "main/dll/dll_0044_cameramodeviewfinder.h"
@@ -33,12 +34,27 @@
 #define FH_RT_EFFECT_MARGIN 40.0f
 #define FH_RT_ARWING_MODEL 1152
 #define FH_RT_GUT_CAVITY 481
+#define FH_RT_ANIMATED_DLL 198
+#define FH_RT_PLATFORM_DLL 543
+#define FH_RT_HOLOGRAM_MODEL 457
+#define FH_RT_CAMERA_RELATIVE 0x4
+#define FH_RT_BILLBOARD 0x8
+#define FH_RT_COMMUNICATOR 0x40
+#define FH_RT_PLACEHOLDER 0x1
+#define FH_RT_UNLIT 0x9
+#define FH_RT_SEE_THROUGH 0x80
 #define FH_RT_HULL_LIMIT 4
 #define FH_RT_HULL_REACH 400.0f
 
 extern f32 playerMapOffsetX;
 extern f32 playerMapOffsetZ;
 GameObject* Obj_GetPlayerObject(void);
+
+typedef enum FhRtKind {
+    FH_RT_KIND_NONE,
+    FH_RT_KIND_SOLID,
+    FH_RT_KIND_GLOW
+} FhRtKind;
 
 typedef struct FhRtKnownObject {
     const GameObject* object;
@@ -58,6 +74,9 @@ typedef struct FhRtSavedObject {
 
 static const s16 sUndrawnDlls[] = {216, 220, 224, 225, 240, 299, 304, 385, 398, 407, 414, 419, 445, 472, 486,
                                    487, 498, 516, 519, 524, 535, 540, 548, 554, 596, 636, 690, 698};
+static const s16 sSolidDlls[] = {198, 201, 217, 218, 237, 274, 296, 302, 331, 363, 467, 482,
+                                 518, 543, 644, 667, 671, 672};
+static const s16 sGlowDlls[] = {227, 359, 493, 494, 495, 499, 501, 550, 667, 668};
 static FhRtKnownObject sKnown[FH_RT_KNOWN_OBJECTS];
 static FhRtSavedObject sSaved[FH_RT_SAVED_OBJECTS];
 static int sSavedCount;
@@ -100,16 +119,82 @@ static void fhRtMarkModel(const GameObject* obj, int depth, void (*mark)(const v
     }
 }
 
-static int fhRtIsArwing(const GameObject* obj)
+static int fhRtHasModel(const GameObject* obj, int model)
 {
     const ObjModelInstance* def = obj->anim.modelInstance;
-    return def->modelCount > 0 && def->modelFileIds != NULL && def->modelFileIds[0] == FH_RT_ARWING_MODEL;
+    return def->modelCount > 0 && def->modelFileIds != NULL && def->modelFileIds[0] == model;
+}
+
+static int fhRtIsArwing(const GameObject* obj)
+{
+    return fhRtHasModel(obj, FH_RT_ARWING_MODEL);
+}
+
+static int fhRtHasDll(const s16* dlls, size_t count, s16 dll)
+{
+    size_t i;
+    for (i = 0; i < count; i++)
+    {
+        if (dlls[i] == dll)
+            return 1;
+    }
+    return 0;
+}
+
+static int fhRtCountSolid(const ModelFileHeader* file)
+{
+    int count = 0;
+    int i;
+    for (i = 0; i < file->renderOpCount; i++)
+        count += (file->renderOps[i].flags & SHADER_FLAG_FORCE_BLEND) == 0;
+    return count;
+}
+
+static FhRtKind fhRtSeeThroughKind(const GameObject* obj)
+{
+    const ObjModelInstance* def = obj->anim.modelInstance;
+    const ObjModel* model = obj->anim.modelBanks != NULL ? obj->anim.modelBanks[obj->anim.bankIndex] : NULL;
+    const ModelFileHeader* file;
+    if (((obj->anim.flags & FH_RT_SEE_THROUGH) == 0 && (def->flags & OBJDEF_FLAG_FORCE_ALPHA_SORT) == 0) ||
+        fhRtIsArwing(obj) || model == NULL || model->renderAttachment != NULL || model->renderCallback != NULL ||
+        model->postRenderCallback != NULL || (def->flags & OBJDEF_FLAG_DEFERRED_RENDER) != 0 ||
+        (def->renderFlags & (OBJDEF_RENDERFLAG_DEFERRED_RENDER | FH_RT_BILLBOARD | FH_RT_COMMUNICATOR)) != 0)
+        return FH_RT_KIND_NONE;
+    if (def->dllId == FH_RT_ANIMATED_DLL && obj->extra != NULL &&
+        (((const AnimatedObjState*)obj->extra)->sequence.stateFlags & FH_RT_CAMERA_RELATIVE) != 0)
+        return FH_RT_KIND_NONE;
+    file = model->file;
+    if ((file->flags & (MODEL_FLAG_NO_DEPTH_TEST | FH_RT_PLACEHOLDER)) != 0 || fhRtCountSolid(file) == 0)
+        return FH_RT_KIND_NONE;
+    if (fhRtHasModel(obj, FH_RT_HOLOGRAM_MODEL))
+        return FH_RT_KIND_GLOW;
+    if ((file->shaderFlags & FH_RT_UNLIT) == 0 || def->dllId == FH_RT_PLATFORM_DLL)
+        return fhRtHasDll(sSolidDlls, sizeof(sSolidDlls) / sizeof(sSolidDlls[0]), def->dllId) ? FH_RT_KIND_SOLID
+                                                                                             : FH_RT_KIND_NONE;
+    return fhRtHasDll(sGlowDlls, sizeof(sGlowDlls) / sizeof(sGlowDlls[0]), def->dllId) ? FH_RT_KIND_GLOW
+                                                                                      : FH_RT_KIND_NONE;
+}
+
+static int fhRtTracesObjects(void)
+{
+    return fhRtShadows() || fhRtLights() || fhRtAmbient() || fhRtReflections() || fhRtWater();
+}
+
+int fhRtDrawsSolid(const GameObject* obj)
+{
+    return obj->anim.renderAlpha == 0xff && fhRtTracesObjects() && fhRtSeeThroughKind(obj) == FH_RT_KIND_SOLID;
+}
+
+int fhRtGlows(const GameObject* obj)
+{
+    return obj->anim.renderAlpha == 0xff && (fhRtReflections() || fhRtWater()) &&
+           fhRtSeeThroughKind(obj) == FH_RT_KIND_GLOW;
 }
 
 int fhRtDrawsEarly(const GameObject* obj)
 {
     const ObjModel* model;
-    if (!fhRtIsArwing(obj) || !(fhRtShadows() || fhRtLights() || fhRtAmbient() || fhRtReflections() || fhRtWater()))
+    if (!fhRtIsArwing(obj) || !fhRtTracesObjects())
         return 0;
     model = obj->anim.modelBanks != NULL ? obj->anim.modelBanks[obj->anim.bankIndex] : NULL;
     return model != NULL && model->renderAttachment == NULL && obj->anim.renderAlpha == 0xff &&
@@ -185,16 +270,19 @@ int fhRtIsTraced(const GameObject* obj)
                              fhVkSceneContains(model->file->vertices));
 }
 
-void fhRtObjectDrawn(const GameObject* obj, int drawn)
+void fhRtRecordDrawn(const GameObject* obj, int drawn)
 {
-    FhRtKnownObject* known;
-    if (!fhVkSceneActive())
-        return;
-    known = fhRtFindKnown(obj, 1);
+    FhRtKnownObject* known = fhRtFindKnown(obj, 1);
     known->object = obj;
     known->placement = obj->anim.placementData;
     known->type = obj->anim.romDefNo;
     known->drawn = drawn != 0;
+}
+
+void fhRtObjectDrawn(const GameObject* obj, int drawn)
+{
+    if (fhVkSceneActive())
+        fhRtRecordDrawn(obj, drawn);
 }
 
 static int fhRtDrawsModel(const GameObject* obj)
@@ -213,6 +301,12 @@ static int fhRtDrawsModel(const GameObject* obj)
     return 1;
 }
 
+int fhRtHasBlendedPart(const GameObject* obj)
+{
+    const ModelFileHeader* file = obj->anim.modelBanks[obj->anim.bankIndex]->file;
+    return fhRtCountSolid(file) != file->renderOpCount && fhRtDrawsModel(obj);
+}
+
 static int fhRtIsFaded(const GameObject* obj)
 {
     return obj == sFaded[0] || obj == sFaded[1];
@@ -223,12 +317,13 @@ static int fhRtCanCapture(const GameObject* obj)
     const GameObject* parent = obj->anim.parent;
     const ObjModel* model;
     const int faded = fhRtIsFaded(obj);
+    const FhRtKind kind = fhRtSeeThroughKind(obj);
     if ((obj->anim.renderAlpha != 0xff && !faded) || obj->ownerObj != NULL || (obj->objectFlags & OBJECT_OBJFLAG_FREED) != 0 ||
-        (obj->anim.flags & (OBJANIM_FLAG_HIDDEN | (fhRtIsArwing(obj) ? 0 : 0x80))) != 0 ||
+        (obj->anim.flags & (OBJANIM_FLAG_HIDDEN | (fhRtIsArwing(obj) || kind != FH_RT_KIND_NONE ? 0 : FH_RT_SEE_THROUGH))) != 0 ||
         (parent != NULL && (parent->anim.flags & OBJANIM_FLAG_HIDDEN) != 0))
         return 0;
     if ((obj->anim.modelInstance->flags &
-         (OBJDEF_FLAG_FORCE_ALPHA_SORT | OBJDEF_FLAG_DEFERRED_RENDER | (faded ? 0 : OBJDEF_FLAG_RENDER_WHEN_INVISIBLE))) != 0 ||
+         ((kind != FH_RT_KIND_NONE ? 0 : OBJDEF_FLAG_FORCE_ALPHA_SORT) | OBJDEF_FLAG_DEFERRED_RENDER | (faded ? 0 : OBJDEF_FLAG_RENDER_WHEN_INVISIBLE))) != 0 ||
         (obj->anim.modelInstance->renderFlags & OBJDEF_RENDERFLAG_DEFERRED_RENDER) != 0)
         return 0;
     if (obj->anim.modelBanks == NULL)
@@ -445,11 +540,18 @@ void fhRtCaptureHiddenObjects(void)
     for (i = 0; i < sHiddenCount; i++)
     {
         GameObject* obj = sHidden[i];
+        int glows;
         if (!fhRtIsListed(obj) || !fhRtCanCapture(obj) ||
             !fhAuditAllObjects() && !fhRtIsFaded(obj) && (!(visible && fhRtReachesView(obj, sun, length, margin)) &&
              !(reflections && fhRtReachesReflection(obj, low, high, 0.0f)) &&
              !(hulls && fhRtReachesHull(obj, 0.0f)) && !(lights != 0 && fhRtReachesLight(obj))))
             continue;
+        glows = fhRtSeeThroughKind(obj) == FH_RT_KIND_GLOW;
+        if (glows && !(reflections && fhRtReachesReflection(obj, low, high, 0.0f)) &&
+            !(hulls && fhRtReachesHull(obj, 0.0f)))
+            continue;
+        if (glows)
+            fhRtMarkModel(obj, 0, fhVkSceneMarkGlow);
         if (fhRtSaveObject(obj, 0))
         {
             fhVkSceneCountHidden();

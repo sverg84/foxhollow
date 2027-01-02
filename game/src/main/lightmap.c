@@ -382,11 +382,12 @@ void getVisibleObjects(s8* opacity) {
                 }
                 if (gVisibleObjectSortKeyCount < 1000) {
                     const int early = fhRtDrawsEarly(o);
+                    const int solid = fhRtDrawsSolid(o);
                     key = 0;
                     model = Obj_GetActiveModel(o);
-                    if (o->anim.renderAlpha == 0xff && (o->anim.flags & 0x80) == 0 && !early &&
-                        ((tf = o->anim.modelInstance->flags) & OBJDEF_FLAG_FORCE_ALPHA_SORT) == 0 &&
-                        model->renderAttachment == NULL) {
+                    tf = o->anim.modelInstance->flags;
+                    if (solid || (o->anim.renderAlpha == 0xff && (o->anim.flags & 0x80) == 0 && !early &&
+                                  (tf & OBJDEF_FLAG_FORCE_ALPHA_SORT) == 0 && model->renderAttachment == NULL)) {
                         key |= 0x80000000;
                         sortDepth = 1000 - (depthInt & 0xffff);
                         if ((tf & OBJDEF_FLAG_RUNTIME_BATCHABLE) != 0 &&
@@ -397,6 +398,11 @@ void getVisibleObjects(s8* opacity) {
                         gVisibleObjectSortKeys[gVisibleObjectSortKeyCount] =
                             (i & 0x3ff) | (((sortDepth & 0x3ff) << 10) | key);
                         gVisibleObjectSortKeyCount++;
+                        if (solid) {
+                            renderShadowType3(o, 7, 0);
+                            gLightmapDrawQueue[gLightmapDrawQueueCount].d = 0;
+                            gLightmapDrawQueueCount++;
+                        }
                         if ((o->anim.modelInstance->renderFlags & 0x20) != 0 &&
                             (o->objectFlags & OBJECT_OBJFLAG_SHADOW_DISABLED) == 0 &&
                             (o->anim.flags & OBJANIM_FLAG_HIDDEN) == 0) {
@@ -409,6 +415,9 @@ void getVisibleObjects(s8* opacity) {
                             fhRtAddHull(o);
                             gVisibleObjectSortKeys[gVisibleObjectSortKeyCount] = (i & 0x3ff) | 0x80000000;
                             gVisibleObjectSortKeyCount++;
+                        }
+                        if (fhRtGlows(o)) {
+                            fhRtHideObject(o);
                         }
                         if ((o->anim.modelInstance->flags & OBJDEF_FLAG_DEFERRED_RENDER) != 0 ||
                             (o->anim.modelInstance->renderFlags & OBJDEF_RENDERFLAG_DEFERRED_RENDER) != 0) {
@@ -468,7 +477,8 @@ static void renderObjects(s8* opacity) {
                 sLightmapDeferredObjects[slot] = obj;
             }
         } else {
-            if ((flags & OBJDEF_FLAG_RUNTIME_BATCHABLE) == 0 && !fhRtDrawsEarly(obj)) {
+            const int solid = fhRtDrawsSolid(obj);
+            if ((flags & OBJDEF_FLAG_RUNTIME_BATCHABLE) == 0 && !fhRtDrawsEarly(obj) && !solid) {
                 (*gModgfxInterface)->renderEffects(NULL, 0, 0, 1, obj);
             }
             objTakeModelDrawn();
@@ -480,7 +490,9 @@ static void renderObjects(s8* opacity) {
                 fhRtObjectDrawn(obj, objTakeModelDrawn());
                 continue;
             }
+            fhRtSetDrawPart(solid ? FH_RT_DRAW_SOLID : FH_RT_DRAW_ALL);
             objRender(0, 0, 0, 0, (GameObject*)obj, 1);
+            fhRtSetDrawPart(FH_RT_DRAW_ALL);
             fhRtObjectDrawn(obj, objTakeModelDrawn());
             p = (int*)obj->anim.modelState;
             if (p != NULL && obj->anim.modelState->shadowCastSlot != NULL) {

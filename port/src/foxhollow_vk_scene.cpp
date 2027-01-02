@@ -152,6 +152,7 @@ struct State {
   std::vector<const void*> sources;
   std::unordered_set<const void*> characters;
   std::unordered_set<const void*> lamps;
+  std::unordered_set<const void*> glows;
   std::unordered_set<const void*> hulls;
   std::unordered_set<const void*> rooms;
   std::unique_ptr<SceneBuilder> builder;
@@ -1043,6 +1044,7 @@ extern "C" void fhVkSceneBegin(const float* view, const float* projection, int s
   sScene.sources.clear();
   sScene.characters.clear();
   sScene.lamps.clear();
+  sScene.glows.clear();
   sScene.hulls.clear();
   sScene.rooms.clear();
   sScene.shading = shading != 0;
@@ -1074,6 +1076,9 @@ extern "C" void fhVkSceneEnd(void) {
     }
     if (sScene.lamps.contains(sScene.sources[i])) {
       sScene.scene->instances[i].mask = MaskObject;
+    }
+    if (sScene.glows.contains(sScene.sources[i])) {
+      sScene.scene->instances[i].mask = MaskGlow;
     }
     if (sScene.enclosed && sScene.rooms.contains(sScene.sources[i])) {
       sScene.scene->instances[i].mask = MaskTerrain;
@@ -1122,6 +1127,12 @@ extern "C" void fhVkSceneMarkRoom(const void* positions) {
 extern "C" void fhVkSceneMarkLamp(const void* positions) {
   if (sScene.capturing && positions != nullptr) {
     sScene.lamps.insert(positions);
+  }
+}
+
+extern "C" void fhVkSceneMarkGlow(const void* positions) {
+  if (sScene.capturing && positions != nullptr) {
+    sScene.glows.insert(positions);
   }
 }
 

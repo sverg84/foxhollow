@@ -2127,7 +2127,15 @@ static void objRenderShadowModel(GameObject* obj, GameObject* obj2, u8* m, int p
 }
 extern u8 gObjGxTexMtxIdTable[12];
 
+static int objDrawsRenderOp(const Shader* op, int* blended) {
+    const int part = fhRtDrawPart();
+    const int blend = (op->flags & SHADER_FLAG_FORCE_BLEND) != 0;
+    *blended |= blend;
+    return part == FH_RT_DRAW_SOLID ? !blend : part == FH_RT_DRAW_BLENDED ? *blended : 1;
+}
+
 void modelDoRenderInstrs(GameObject* obj, GameObject* obj2, u8* m, u8 passMask) {
+    int blended = 0;
     int joff;
     f32 fm[16];
     f32 sm[16];
@@ -2442,7 +2450,7 @@ void modelDoRenderInstrs(GameObject* obj, GameObject* obj2, u8* m, u8 passMask) 
             break;
         }
         case 2:
-            if ((passMask != 4 && passMask != 8) || gObjFuzzPassActive != 0) {
+            if (((passMask != 4 && passMask != 8) || gObjFuzzPassActive != 0) && objDrawsRenderOp((Shader*)op, &blended)) {
                 ModelDisplayListEntry* dl;
                 u32 w;
                 int pos = bs.pos;
@@ -2807,7 +2815,7 @@ void objRenderModel(GameObject* obj) {
             modelDoRenderInstrs(obj, obj->ownerObj ? obj->ownerObj : obj, (u8*)m0, 0);
         }
     }
-    if (part == FH_RT_DRAW_HULL) {
+    if (part == FH_RT_DRAW_HULL || part == FH_RT_DRAW_BLENDED) {
         return;
     }
     fhRtSetDrawPart(FH_RT_DRAW_ALL);

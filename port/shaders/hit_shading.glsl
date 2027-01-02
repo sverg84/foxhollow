@@ -256,11 +256,10 @@ vec3 light_terrain(Lighting lighting, vec3 position, vec3 normal, vec3 color, fl
                                     : color + total;
 }
 
-Material trace_material(vec3 origin, vec3 direction, float near, float far, bool colored, mat3 viewer) {
+Material trace_masked(uint mask, vec3 origin, vec3 direction, float near, float far, bool colored, mat3 viewer) {
   Material material = NO_MATERIAL;
   rayQueryEXT query;
-  rayQueryInitializeEXT(query, scene, gl_RayFlagsNoneEXT, MASK_TERRAIN | MASK_OBJECT | MASK_SHEET, origin, near,
-                        direction, far);
+  rayQueryInitializeEXT(query, scene, gl_RayFlagsNoneEXT, mask, origin, near, direction, far);
   RUN_QUERY(query)
   if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionNoneEXT) {
     return material;
@@ -386,6 +385,10 @@ Material trace_material(vec3 origin, vec3 direction, float near, float far, bool
                                        tint.a), vec3(1.0));
   }
   return material;
+}
+
+Material trace_material(vec3 origin, vec3 direction, float near, float far, bool colored, mat3 viewer) {
+  return trace_masked(MASK_SEEN, origin, direction, near, far, colored, viewer);
 }
 
 float fog(float distance) {
@@ -528,7 +531,7 @@ Bounce trace_bounce(vec3 point, vec3 direction, vec3 normal, float seen) {
   const vec3 bounce = reflect(direction, normal);
   const float skip = (0.01 + seen * 1e-5) / max(dot(bounce, normal), 0.01);
   const mat3 viewer = (mat3(1.0) - 2.0 * outerProduct(normal, normal)) * camera_frame();
-  const Material hit = trace_material(point, bounce, skip, FAR, true, viewer);
+  const Material hit = trace_masked(MASK_SEEN | MASK_GLOW, point, bounce, skip, FAR, true, viewer);
   if (!hit.valid) {
     return Bounce(hit, trace_sky(bounce, viewer), bounce, skip);
   }

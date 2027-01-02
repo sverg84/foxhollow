@@ -505,9 +505,24 @@ void lightmapDrawQueuedObject(GameObject* obj)
         ObjModelState* shadow;
         (*gModgfxInterface)->renderEffects(NULL, 0, 0, 1, obj);
         objRenderInvalidateStateCache();
+        if (fhRtDrawsSolid(obj))
+        {
+            if (fhRtHasBlendedPart(obj))
+            {
+                fhRtSetDrawPart(FH_RT_DRAW_BLENDED);
+                objRenderModel(obj);
+                fhRtSetDrawPart(FH_RT_DRAW_ALL);
+            }
+            return;
+        }
+        objTakeModelDrawn();
         fhRtSetDrawPart(fhRtDrawsEarly(obj) ? FH_RT_DRAW_CHILDREN : FH_RT_DRAW_ALL);
         objRender(0, 0, 0, 0, obj, 1);
         fhRtSetDrawPart(FH_RT_DRAW_ALL);
+        if (fhRtGlows(obj))
+        {
+            fhRtRecordDrawn(obj, objTakeModelDrawn());
+        }
         Camera_ApplyDecalViewport();
         shadow = (ObjModelState*)(obj->anim.modelState);
         if (shadow != NULL && shadow->shadowCastSlot != NULL)

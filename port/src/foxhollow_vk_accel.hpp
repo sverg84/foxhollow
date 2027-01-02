@@ -18,6 +18,7 @@ inline constexpr uint32_t MaskWater = 4;
 inline constexpr uint32_t MaskSheet = 8;
 inline constexpr uint32_t MaskSolid = 16;
 inline constexpr uint32_t MaskEffect = 32;
+inline constexpr uint32_t MaskGlow = 64;
 inline constexpr uint32_t SurfaceAlphaTest = 1;
 inline constexpr uint32_t SurfaceIndoor = 2;
 inline constexpr uint32_t SurfaceCharacter = 4;
