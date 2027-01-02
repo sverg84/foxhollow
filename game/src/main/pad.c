@@ -465,9 +465,9 @@ void padUpdate(void) {
             *prevStickY = sy;
             sy = *prevStickY;
             if (sy < -35) {
-                (*repeatY)++;
+                *repeatY += framesThisStep != 0;
             } else if (sy > 35) {
-                (*repeatY)++;
+                *repeatY += framesThisStep != 0;
             } else {
                 *repeatY = 0;
             }
@@ -478,9 +478,9 @@ void padUpdate(void) {
             *prevStickX = sx;
             sx = *prevStickX;
             if (sx < -35) {
-                (*repeatX)++;
+                *repeatX += framesThisStep != 0;
             } else if (sx > 35) {
-                (*repeatX)++;
+                *repeatX += framesThisStep != 0;
             } else {
                 *repeatX = 0;
             }

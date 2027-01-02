@@ -1053,7 +1053,7 @@ void HighTop_hitDetect(GameObject* obj)
     st = runtime->baddie.controlMode;
     if (st == 2 || st == 8)
     {
-        runtime->airMeterRemaining -= 1;
+        runtime->airMeterRemaining -= framesThisStep != 0;
         objfx_shakeCameraByDistance(obj, 1000.0f);
         if (runtime->airMeterRemaining <= 0)
         {
@@ -1131,7 +1131,7 @@ void HighTop_update(GameObject* obj)
     runtime->baddie.heldButtons = 0;
     runtime->baddie.cameraYaw = 0;
     *(int*)state &= ~0x400000;
-    (*gPlayerInterface)->update((void*)self, state, (f32)(u32)framesThisStep, timeDelta, gHighTopStateHandlers,
+    (*gPlayerInterface)->update((void*)self, state, fhHighFrameRateTiming() ? timeDelta : (f32)(u32)framesThisStep, timeDelta, gHighTopStateHandlers,
                                 &gHighTopDefaultStateHandler);
     hightop_playMovementSfx((GameObject*)self, runtime, runtime);
     characterDoEyeAnims((GameObject*)self, &runtime->eyeAnimState);

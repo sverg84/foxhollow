@@ -854,7 +854,7 @@ void DIMSnowHorn1_ridingUpdate(GameObject* obj, int frameStep, int slot) {
 
     if (state->mountMode == 2) {
         if (mainGetBit(GAMEBIT_SNOWHORN_AIR_DRAIN) != 0) {
-            state->airMeterValue -= 1;
+            state->airMeterValue -= framesThisStep != 0;
         } else {
             state->airMeterValue = 0x3e8;
         }

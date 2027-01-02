@@ -150,7 +150,7 @@ int WeirdUnusedMenu_run(void)
         {
             saveGame_save();
         }
-        gWeirdMenuSaveTimer += framesThisStep;
+        gWeirdMenuSaveTimer += gWeirdMenuSaveTimer == 0 && framesThisStep == 0 ? 1 : framesThisStep;
         if (gWeirdMenuSaveTimer >= 120)
         {
             gWeirdMenuPhase = 0;

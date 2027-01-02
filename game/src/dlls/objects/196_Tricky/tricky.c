@@ -7497,8 +7497,8 @@ void Tricky_update(GameObject* obj) {
     trickyState->prevSpeed = trickyState->speed;
     i = trickyState->commandCount - 1;
     for (; i >= 0; i--) {
-        trickyState->commands[i].ttl -= 1;
-        if (trickyState->commands[i].ttl == 0) {
+        trickyState->commands[i].ttl -= framesThisStep != 0;
+        if (framesThisStep != 0 && trickyState->commands[i].ttl == 0) {
             memmove(&trickyState->commands[i], &trickyState->commands[i + 1],
                     (trickyState->commandCount - i - 1) * sizeof(TrickyCommand));
             trickyState->commandCount -= 1;

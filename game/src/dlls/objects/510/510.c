@@ -87,7 +87,7 @@ void PressureSwitch_update(GameObject* obj) {
     if (Vec_distance(&obj->anim.worldPosX, &player->anim.worldPosX) > PRESSURE_SWITCH_PLAYER_FAR_DISTANCE) {
         isPlayerFar = 1;
     }
-    state->holdTimer--;
+    state->holdTimer -= framesThisStep != 0;
     if (state->holdTimer < 0) {
         state->holdTimer = 0;
         state->chimeLatch = 0;

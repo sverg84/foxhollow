@@ -819,6 +819,8 @@ void gameUiLoadResources(void)
     }
 }
 
+static u8 sPauseMenuTokenClosing;
+
 void showFuelCellTokenConfirmMenu(void)
 {
     cutsceneFadeInOut(1);
@@ -6111,10 +6113,11 @@ void pauseMenuUpdate(void)
                     arwingHudVisible = 1;
                 }
                 pauseMenuState = 0;
-                if (player == 0 || playerIsDead(player) == 0)
+                if (!sPauseMenuTokenClosing && (player == 0 || playerIsDead(player) == 0))
                 {
                     AudioStream_StopCurrent();
                 }
+                sPauseMenuTokenClosing = 0;
                 gameUiFreeHudAnims(gGameUiHudAnimObjects);
                 Music_Trigger(MUSICTRIG_cldrnr_tune1, 0);
                 pauseMenuSetupTitle(0x2b1, gPauseMenuPageIndex, 4, 3);
@@ -6477,6 +6480,11 @@ void pauseMenuUpdate(void)
             {
                 cutsceneFadeInOut(0);
                 mapLoadGameTextDir(1);
+                if (player == 0 || playerIsDead(player) == 0)
+                {
+                    AudioStream_StopCurrent();
+                }
+                sPauseMenuTokenClosing = 1;
                 pauseMenuState = 2;
                 pauseMenuFrameCounter = 0x3c;
             }

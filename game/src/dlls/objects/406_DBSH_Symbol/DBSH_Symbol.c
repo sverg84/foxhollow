@@ -68,6 +68,7 @@ static int dbshSymbol_processAnimEvents(GameObject* obj, int unused, ObjSeqState
     int objectCount;
     int i;
     int buttons;
+    static u32 sPendingPresses;
     DBSHSymbolState* state;
     GameObject* player;
 
@@ -101,6 +102,7 @@ static int dbshSymbol_processAnimEvents(GameObject* obj, int unused, ObjSeqState
     if (state->partnerSymbol == NULL) {
         return 0;
     }
+    sPendingPresses |= getButtonsJustPressedIfNotBusy(0) & PAD_BUTTON_A;
     for (i = 0; i < framesThisStep; i++) {
         if (isGameTimerDisabled() != 0) {
             Sfx_PlayFromObject(obj, SFXTRIG_wp_iceywindlp16);
@@ -108,7 +110,10 @@ static int dbshSymbol_processAnimEvents(GameObject* obj, int unused, ObjSeqState
             state->flags |= DBSH_SYMBOL_SEQUENCE_INACTIVE;
             (*gObjectTriggerInterface)->yield(animUpdate, 0xBD);
         }
-        buttons = getButtonsJustPressedIfNotBusy(0);
+        buttons = sPendingPresses;
+        if (i + 1 == framesThisStep) {
+            sPendingPresses = 0;
+        }
         if ((buttons & PAD_BUTTON_A) != 0) {
             state->spinSpeed += 14.8f;
         }

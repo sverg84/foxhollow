@@ -368,7 +368,9 @@ void waitNextFrame(void) {
     frames = step & 0xff;
     gFrameStepRemainder = (dt + gFrameStepRemainder) - (f32)frames;
     framesThisStepUnclamped = step;
-    if (frames < 1) {
+    if (fhHighFrameRateTiming()) {
+        sFrameStepBorrowed = 0;
+    } else if (frames < 1) {
         framesThisStep = 1;
         sFrameStepBorrowed = 1;
     } else if (frames > 1 && sFrameStepBorrowed != 0) {

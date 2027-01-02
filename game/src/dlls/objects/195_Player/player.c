@@ -2829,7 +2829,7 @@ int playerState40(GameObject* p1, PlayerState* obj) {
     if (obj->baddie.moveJustStartedA != 0) {
         obj->baddie.unk357 = 0;
     }
-    obj->baddie.unk357 += 1;
+    obj->baddie.unk357 += framesThisStep != 0;
     if (obj->baddie.moveDone != 0 && (s8)obj->baddie.unk357 > 0x1e) {
         obj->baddie.nextStateExitFn = playerStagedRestoreDefaultControl;
         return 2;
@@ -3417,6 +3417,8 @@ int playerState34(GameObject* obj, PlayerState* state) {
     return 0;
 }
 
+static f32 gPlayerLiftRockFraction;
+
 int playerStateStaffLiftRock(GameObject* obj, PlayerState* state, f32 fv) {
     PlayerState* inner = obj->extra;
     if (state->baddie.moveJustStartedA != 0) {
@@ -3449,6 +3451,7 @@ int playerStateStaffLiftRock(GameObject* obj, PlayerState* state, f32 fv) {
         if ((inner->buttonsJustPressed & 0x100) != 0) {
             buttonDisable(0, PAD_BUTTON_A);
             gPlayerLiftRockPullAccum = 10.0f;
+            gPlayerLiftRockFraction = 0.0f;
             ObjAnim_SetCurrentMove(obj, 0xac, 0.0f, 0);
             state->baddie.moveSpeed = 0.0f;
         } else if ((inner->buttonsJustPressed & 0x200) != 0) {
@@ -3470,7 +3473,7 @@ int playerStateStaffLiftRock(GameObject* obj, PlayerState* state, f32 fv) {
         int count;
         f32 prog;
         setAButtonIcon(2);
-        gPlayerLiftRockPullAccum -= 1.0f;
+        gPlayerLiftRockPullAccum -= timeDelta;
         if ((inner->buttonsJustPressedIfNotBusy & PAD_BUTTON_A) != 0 || getCurSeqNo() != 0) {
             buttonDisable(0, PAD_BUTTON_A);
             gPlayerStaffSfxTimer = gPlayerStaffSfxTimer - fv;
@@ -3497,7 +3500,9 @@ int playerStateStaffLiftRock(GameObject* obj, PlayerState* state, f32 fv) {
         }
         {
             f32 lh = (f32)(int)staffactivated_getLiftHeight(gPlayerInteractTarget);
-            count = (int)(lh + gPlayerLiftRockPullAccum);
+            lh += gPlayerLiftRockFraction + gPlayerLiftRockPullAccum * timeDelta;
+            count = (int)lh;
+            gPlayerLiftRockFraction = lh - (f32)count;
         }
         if (count <= 0) {
             gPlayerLiftRockPullAccum = 0.0f;
@@ -4018,11 +4023,11 @@ int playerStateFireLaser(GameObject* obj, PlayerState* state, f32 fv) {
         p->magic = (s16)val;
         gPlayerFireLaserCountdown = 30.0f;
     }
-    if (30.0f == gPlayerFireLaserCountdown || 25.0f == gPlayerFireLaserCountdown ||
-        20.0f == gPlayerFireLaserCountdown) {
+    if (framesThisStep != 0 && (30.0f == gPlayerFireLaserCountdown || 25.0f == gPlayerFireLaserCountdown ||
+        20.0f == gPlayerFireLaserCountdown)) {
         playerSpawnRapidFireLaser(obj, state, inner->aimInputZ, (f32)randomGetRange(-0xc8, 0xc8) / 100.0f);
     }
-    gPlayerFireLaserCountdown -= 1.0f;
+    gPlayerFireLaserCountdown -= framesThisStep != 0;
     if (gPlayerFireLaserCountdown < 0.0f) {
         state->baddie.nextStateExitFn = playerStagedEndIceSpellAndRestoreCamera;
         return 0x2d;
@@ -11772,7 +11777,7 @@ int playerCheckCommonTransitions(GameObject* obj, PlayerState* state, PlayerStat
             if (inner->flags3F1.b01 || state->baddie.unk1B0 < 15.0f) {
                 inner->staffHoldFrames = 0;
             } else {
-                inner->staffHoldFrames += 1;
+                inner->staffHoldFrames += framesThisStep != 0;
             }
             inner->staffHoldFrames = (inner->staffHoldFrames > 10) ? 10 : inner->staffHoldFrames;
             if (inner->staffHoldFrames > 2) {
@@ -12209,7 +12214,7 @@ int playerUpdateFallingMotion(GameObject* obj, PlayerState* inner, PlayerState* 
             inner->heldObj = 0;
         }
     }
-    inner->fallFrames += 1;
+    inner->fallFrames += framesThisStep != 0;
     {
         u32 v = inner->fallFrames;
         if (v > 0xa) {
@@ -14468,7 +14473,7 @@ int player_SeqFn(GameObject* obj, GameObject* obj2, ObjSeqState* seq, int endFla
             dz2 = obj2->anim.localPosZ - seq->posOffsetZ;
             d2 = sqrtf(dx2 * dx2 + dz2 * dz2);
             if (dist <= gPlayerSeqWalkPrevDist) {
-                gPlayerSeqWalkStallFrames += 1;
+                gPlayerSeqWalkStallFrames += framesThisStep != 0;
             }
             if (dist >= d2 || gPlayerSeqWalkStallFrames > 5) {
                 int dd3 = inner->targetYaw - (u16)obj2->anim.rotX;
@@ -15463,7 +15468,7 @@ void playerDoHitDetection(GameObject* obj) {
 void playerUpdateWhileTimeStopped(GameObject* obj) {
     PlayerState* inner = obj->extra;
 
-    if (inner->cutsceneTimer <= 0.0f) {
+    if (inner->cutsceneTimer <= 0.0f || framesThisStep == 0) {
         return;
     }
 
@@ -15480,7 +15485,7 @@ void playerUpdateWhileTimeStopped(GameObject* obj) {
 void playerUpdate(GameObject* obj) {
     PlayerState* inner = obj->extra;
     if (inner->cutsceneTimer >= 6.0f) {
-        if (inner->cutsceneTimer > 0.0f) {
+        if (framesThisStep != 0) {
             inner->cutsceneTimer -= 1.0f;
             if (inner->cutsceneTimer <= 0.0f) {
                 cutsceneEnterExit(0, 0);

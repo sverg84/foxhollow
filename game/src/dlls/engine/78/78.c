@@ -1,6 +1,7 @@
 /*
  * DLL 78 / 0x4E - world-map camera mode.
  */
+#include "main/frame_timing.h"
 #include "main/dll/dll_004E_cameramodeworldmap.h"
 
 #include "dlls/objects/466_WORLDplanet.h"
@@ -85,7 +86,7 @@ void CameraModeWorldMap_update(CameraObject* camera) {
                 ((WorldObjState*)briefingPortrait->extra)->effectState = 0;
             }
             if (gCameraModeWorldMapState->flags.transitionActive == 0) {
-                gCameraModeWorldMapState->settleFrames -= 1;
+                gCameraModeWorldMapState->settleFrames -= framesThisStep != 0;
                 if (gCameraModeWorldMapState->settleFrames < 1) {
                     gCameraModeWorldMapState->settleFrames = 1;
                 }
@@ -127,7 +128,7 @@ void CameraModeWorldMap_update(CameraObject* camera) {
                 }
                 yawInput = (s16)(padGetCX(0) * 3);
                 pitchInput = (s16)(padGetCY(0) * 3);
-                if (gCameraModeWorldMapState->focusBlendTimer != 0) {
+                if (gCameraModeWorldMapState->focusBlendTimer != 0 && framesThisStep != 0) {
                     GameObject* focusObject = ObjList_FindObjectById(gCameraModeWorldMapState->focusObjectId);
                     CameraModeWorldMapState* state;
                     s16 angleDelta;
@@ -212,7 +213,7 @@ void CameraModeWorldMap_update(CameraObject* camera) {
                 int targetYaw;
                 s16 angleDelta;
                 u16 portraitYaw;
-                gCameraModeWorldMapState->settleFrames -= 1;
+                gCameraModeWorldMapState->settleFrames -= framesThisStep != 0;
                 if (gCameraModeWorldMapState->settleFrames < 1) {
                     gCameraModeWorldMapState->settleFrames = 1;
                 }

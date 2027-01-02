@@ -63,7 +63,7 @@ void WM_colrise_update(GameObject* obj) {
 
     placement = (const WmColumnRisePlacement*)obj->anim.placementData;
     state = obj->extra;
-    state->raiseTimer--;
+    state->raiseTimer -= framesThisStep != 0;
     if (state->raiseTimer < 0) {
         state->raiseTimer = 0;
     }

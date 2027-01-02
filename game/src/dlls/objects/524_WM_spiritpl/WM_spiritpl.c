@@ -12,6 +12,7 @@
  * The interaction prompt is driven through the INTERACT_FLAG_* bits in
  * anim.resetHitboxFlags (objanim_internal.h).
  */
+#include "main/frame_timing.h"
 #include "dlls/object_descriptor.h"
 #include "main/dll/WM/dll_020C_wmspiritplace.h"
 #include "main/dll/partfx_interface.h"
@@ -222,7 +223,7 @@ void WM_spiritplace_update(GameObject* obj)
     state = obj->extra;
     if (state->transitionDelay != 0)
     {
-        state->transitionDelay--;
+        state->transitionDelay -= framesThisStep != 0;
         if (state->transitionDelay == 0)
         {
             mainSetBits(state->sequenceGameBit, 1);

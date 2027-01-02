@@ -953,7 +953,7 @@ void DR_CloudRunner_hitDetect(GameObject* obj) {
         } else {
             inner->flagsBC0.b40 = 1;
         }
-        inner->airTimeRemaining -= 1;
+        inner->airTimeRemaining -= framesThisStep != 0;
         if (inner->airTimeRemaining <= 0) {
             (*gGameUIInterface)->airMeterShutdown();
             (*gObjectTriggerInterface)->runSequence(5, (void*)obj, -1);

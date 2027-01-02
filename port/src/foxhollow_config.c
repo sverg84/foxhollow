@@ -175,6 +175,11 @@ int fhConfigVsync(void) {
   return sVsync;
 }
 
+int fhHighFrameRateTiming(void) {
+  load();
+  return sFrameLimit == 0 || sFrameLimit > FH_DEFAULT_FRAME_LIMIT;
+}
+
 int fhConfigFrameLimit(void) {
   load();
   return sFrameLimit;

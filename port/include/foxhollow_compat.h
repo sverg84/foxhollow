@@ -83,6 +83,7 @@ void fhSwapSaveGameSlot(void* data);
 void fhSwapSaveData(void* data);
 int fhTabIs16Bit(const char* name);
 int fhConfigRevision(void);
+int fhHighFrameRateTiming(void);
 unsigned int sfaRand(void);
 void sfaSrand(unsigned int seed);
 
