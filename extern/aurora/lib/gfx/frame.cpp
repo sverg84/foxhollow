@@ -23,10 +23,10 @@
 #include <mutex>
 #include <optional>
 #include <string>
-#include <thread>
 #include <utility>
 #include <vector>
 
+#include <SDL3/SDL_timer.h>
 #include <tracy/Tracy.hpp>
 #include <magic_enum.hpp>
 
@@ -179,7 +179,7 @@ void wait_for_gpu_progress(std::chrono::nanoseconds sleepDuration) {
   if (render_worker::is_idle()) {
     enqueue_process_events();
   }
-  std::this_thread::sleep_for(sleepDuration);
+  SDL_DelayNS(static_cast<Uint64>(sleepDuration.count()));
 }
 
 void pace_frame_start() {
