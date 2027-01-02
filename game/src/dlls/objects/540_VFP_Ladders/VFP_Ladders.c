@@ -91,7 +91,7 @@ void VFP_Ladders_update(GameObject* obj)
     {
         if (state->delayTimer != 0)
         {
-            state->delayTimer -= (s16)timeDelta;
+            state->delayTimer -= framesThisStep;
             if (state->delayTimer <= 0)
             {
                 state->phase = VFP_LADDERS_PHASE_DROPPING;

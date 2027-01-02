@@ -310,7 +310,7 @@ void dll411_update(GameObject* obj) {
                 state->unlockCount += 1;
                 mainSetBits(0x1d8, 0);
             }
-            state->countdown -= (s16)timeDelta;
+            state->countdown -= framesThisStep;
             logPrintf(sDll411CountdownFormat, state->countdown);
             if (state->countdown <= 0) {
                 mainSetBits(GAMEBIT_WM_KrazTest1ResetTorches, 1);

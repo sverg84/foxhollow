@@ -81,7 +81,7 @@ void VFP_lavastar_update(GameObject* obj)
         state->verticalVelocity = 0.1f * (f32)randomGetRange(5, 0x14);
         obj->anim.localPosY = placement->base.posY;
     }
-    state->effectTimer += (s16)timeDelta;
+    state->effectTimer += framesThisStep;
     if (sVfpLavaPoolEffectResource != NULL && state->effectTimer >= 0x28)
     {
         (*sVfpLavaPoolEffectResource)->spawn(obj, 0, NULL, 4);

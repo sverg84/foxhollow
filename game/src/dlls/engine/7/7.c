@@ -1076,8 +1076,7 @@ static void snowReposSnowCloud(int cloudId)
     dz = cam->worldZ - ((NewCloud*)gNewClouds[i])->worldPosZ;
     distSq = dx * dx + dy * dy + dz * dz;
     sqrtf__inline((f32)distSq);
-    ((NewCloud*)gNewClouds[i])->lightningTimer =
-        (f32)((NewCloud*)gNewClouds[i])->lightningTimer - timeDelta;
+    ((NewCloud*)gNewClouds[i])->lightningTimer -= framesThisStep;
     q = gNewClouds[cloudId];
     if (q->cloudType == 4 && (q->lightningFlags & 0x38) != 0 &&
         q->lightningTimer <= 0 && q->stationary == 0 && gActiveLightning == 0)

@@ -189,8 +189,7 @@ void mikaladon_update(GameObject* obj, EnemyState* state)
         }
         else
         {
-            state->userData2 =
-                (f32)(u32)state->userData2 + timeDelta;
+            state->userData2 += framesThisStep;
             if (state->userData2 > MIKALADON_DROP_INTERVAL)
             {
                 state->userData2 = 0;

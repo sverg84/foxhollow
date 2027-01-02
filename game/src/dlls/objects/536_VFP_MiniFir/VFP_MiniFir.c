@@ -146,7 +146,7 @@ void VFP_MiniFire_update(GameObject* obj)
 
     if (state->burstStarted != 0)
     {
-        s16 alpha = (obj)->anim.alpha - (s16)timeDelta;
+        s16 alpha = (obj)->anim.alpha - framesThisStep;
         if (alpha < 0)
         {
             alpha = 0;

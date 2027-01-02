@@ -116,11 +116,11 @@ void playerUpdateBlinkAnimation(GameObject* obj, void* blinkState, u16 flags) {
     f32 wave;
 
     objAnim = &obj->anim;
-    step = 3.0f * timeDelta;
+    step = 3 * framesThisStep;
     rightScale = (leftScale = 1.0f);
     switch (bs->mode) {
     case OBJLIB_BLINK_MODE_OPEN:
-        bs->timer = (u8)((f32)bs->timer + timeDelta);
+        bs->timer += framesThisStep;
         bs->amount = 0;
         if ((flags & 1) != 0) {
             if (randomGetRange(0, 100) == 1) {
@@ -144,7 +144,7 @@ void playerUpdateBlinkAnimation(GameObject* obj, void* blinkState, u16 flags) {
         }
         break;
     case OBJLIB_BLINK_MODE_CLOSING:
-        bs->timer = (u8)((f32)bs->timer + timeDelta);
+        bs->timer += framesThisStep;
         if ((s16)bs->amount + (s16)step > 255) {
             step = (u8)(255 - bs->amount);
             bs->mode = OBJLIB_BLINK_MODE_CLOSED;
@@ -152,7 +152,7 @@ void playerUpdateBlinkAnimation(GameObject* obj, void* blinkState, u16 flags) {
         bs->amount += step;
         break;
     case OBJLIB_BLINK_MODE_CLOSED:
-        bs->timer = (u8)((f32)bs->timer + timeDelta);
+        bs->timer += framesThisStep;
         if (randomGetRange(0, 100) == 1) {
             switch (bs->mode) {
             case OBJLIB_BLINK_MODE_CLOSING:
@@ -167,7 +167,7 @@ void playerUpdateBlinkAnimation(GameObject* obj, void* blinkState, u16 flags) {
         }
         break;
     case OBJLIB_BLINK_MODE_OPENING:
-        bs->timer = (u8)((f32)bs->timer + timeDelta);
+        bs->timer += framesThisStep;
         if ((s16)bs->amount - (s16)step < 0) {
             step = bs->amount;
             bs->mode = OBJLIB_BLINK_MODE_OPEN;

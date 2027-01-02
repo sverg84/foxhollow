@@ -613,7 +613,7 @@ void SmallBasket_update(GameObject* obj) {
     if (state->hiddenTimer != 0) {
         nextState[0] = 0;
         obj->anim.alpha = nextState[0];
-        state->hiddenTimer -= (s16)(int)(timeDelta * clockScale);
+        state->hiddenTimer -= (s16)(int)(framesThisStep * clockScale);
         if (state->hiddenTimer <= 0) {
             if (SmallBasket_isPlayerClear(obj) && (state->enableGameBit == -1)) {
                 nextState[0] = 1;

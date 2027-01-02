@@ -245,7 +245,7 @@ void dfshShrine_update(GameObject* obj) {
     GameBitLatch_UpdateInverted(&state->musicLatch, 1, -1, -1, GAMEBIT_SHRINE_MUSIC_LOCK, 8);
     GameBitLatch_Update(&state->musicLatch, 4, -1, -1, GAMEBIT_SHRINE_MUSIC_LOCK, MUSICTRIG_PU3_Adventure_c4);
     if ((f32)(s32)state->transitionTimer > 0.0f) {
-        state->transitionTimer = (f32)(s32)state->transitionTimer - timeDelta;
+        state->transitionTimer -= framesThisStep;
         if ((f32)(s32)state->transitionTimer <= 0.0f) {
             state->transitionTimer = 0;
         }

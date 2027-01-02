@@ -150,7 +150,8 @@ int WeirdUnusedMenu_run(void)
         {
             saveGame_save();
         }
-        if ((f32)(gWeirdMenuSaveTimer = ((f32)gWeirdMenuSaveTimer + timeDelta)) >= 120.0f)
+        gWeirdMenuSaveTimer += framesThisStep;
+        if (gWeirdMenuSaveTimer >= 120)
         {
             gWeirdMenuPhase = 0;
             gWeirdMenuWidgetWork[0].flags = (u16)(gWeirdMenuWidgetWork[0].flags & ~WIDGET_FLAG_SAVING);

@@ -187,13 +187,13 @@ void duster_update(GameObject* obj) {
         }
     } else {
         if (state->settleTimer != 0) {
-            state->settleTimer -= (s16)timeDelta;
+            state->settleTimer -= framesThisStep;
             if (state->settleTimer <= 0) {
                 state->settleTimer = 0;
             }
         }
         if (state->hitReactTimer != 0) {
-            state->hitReactTimer -= (s16)timeDelta;
+            state->hitReactTimer -= framesThisStep;
             if (state->hitReactTimer <= 0) {
                 state->hitReactTimer = 0;
                 state->hitReactionActive = 0;

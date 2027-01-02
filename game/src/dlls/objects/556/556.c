@@ -151,7 +151,7 @@ void dll_22C_update(GameObject* obj) {
     case DLL22C_MODE_HOLD:
         pauseTimer = blob->pauseTimer;
         if (pauseTimer != 0) {
-            blob->pauseTimer -= (s16)timeDelta;
+            blob->pauseTimer -= framesThisStep;
             if (blob->pauseTimer <= 0) {
                 blob->pauseTimer = 0;
             }

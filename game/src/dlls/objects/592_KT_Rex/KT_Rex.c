@@ -1516,8 +1516,7 @@ void ktrex_render(GameObject* obj, u32 p2, u32 p3, u32 p4, u32 p5, char visible)
         if (e != NULL)
         {
             lightningRender((LightningEffect*)e);
-            ((LightningEffect*)gKTRexState->lightning[i])->timer =
-                (f32)(u32)((LightningEffect*)gKTRexState->lightning[i])->timer + timeDelta;
+            ((LightningEffect*)gKTRexState->lightning[i])->timer += framesThisStep;
             if (((LightningEffect*)gKTRexState->lightning[i])->timer >=
                 ((LightningEffect*)gKTRexState->lightning[i])->lifetime)
             {

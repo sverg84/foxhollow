@@ -333,6 +333,8 @@ void gxDisableGpuHangRecovery(void) {
 
 char sThreadStateAttrSuspendFormat[] = "thread: state=%d attr=%d suspend=%d\n";
 
+static u8 sFrameStepBorrowed;
+
 void waitNextFrame(void) {
     int lvl;
     f32 dt;
@@ -368,6 +370,10 @@ void waitNextFrame(void) {
     framesThisStepUnclamped = step;
     if (frames < 1) {
         framesThisStep = 1;
+        sFrameStepBorrowed = 1;
+    } else if (frames > 1 && sFrameStepBorrowed != 0) {
+        framesThisStep -= 1;
+        sFrameStepBorrowed = 0;
     }
     lvl = OSDisableInterrupts();
     gVideoWaitThread = OSGetCurrentThread();

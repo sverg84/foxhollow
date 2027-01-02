@@ -86,7 +86,7 @@ void dfpstatue1_updateState(GameObject* obj) {
         state->stateFlags = 0;
     }
     if (state->loopSfxStopTimer != 0) {
-        state->loopSfxStopTimer = (float)state->loopSfxStopTimer - timeDelta;
+        state->loopSfxStopTimer -= framesThisStep;
         Sfx_KeepAliveLoopedObjectSound(obj, SFXTRIG_treadlpc);
         if (state->loopSfxStopTimer <= 0) {
             state->loopSfxStopTimer = 0;

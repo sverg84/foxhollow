@@ -126,7 +126,7 @@ void TrickyCurve_updateCooldownHit(GameObject* obj)
 
     if (state->cooldown >= 0)
     {
-        state->cooldown -= (s16)timeDelta;
+        state->cooldown -= framesThisStep;
     }
     if (insideAxes == 3 && state->cooldown <= 0)
     {

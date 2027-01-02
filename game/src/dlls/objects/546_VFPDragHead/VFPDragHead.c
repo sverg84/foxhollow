@@ -81,7 +81,7 @@ void VFPDragHead_update(GameObject* obj)
     if (state == 2)
     {
         self2 = obj->extra;
-        gVfpDragHeadSpawnTimer -= (s16)timeDelta;
+        gVfpDragHeadSpawnTimer -= framesThisStep;
         if (mainGetBit(self2->gameBitB) != 0)
             return;
         if (gVfpDragHeadSpawnTimer > 0xc8)
@@ -95,7 +95,7 @@ void VFPDragHead_update(GameObject* obj)
     else if (obj->anim.romDefNo == 0x3c5)
     {
         self2 = obj->extra;
-        self2->despawnTimer -= (s16)timeDelta;
+        self2->despawnTimer -= framesThisStep;
         obj->anim.localPosX =
             obj->anim.velocityX * timeDelta + obj->anim.localPosX;
         obj->anim.localPosY =
@@ -109,7 +109,7 @@ void VFPDragHead_update(GameObject* obj)
     else if (state == 0)
     {
         self2 = obj->extra;
-        gVfpDragHeadSpawnTimer -= (s16)timeDelta;
+        gVfpDragHeadSpawnTimer -= framesThisStep;
         if (mainGetBit(0x522) != 0)
             return;
         if (gVfpDragHeadSpawnTimer > 0xc8)

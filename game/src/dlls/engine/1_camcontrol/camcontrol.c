@@ -782,12 +782,12 @@ void camcontrol_applyState(CamcontrolCameraState* camera) {
     gCamcontrolLetterboxYOffset = Camera_GetViewportYOffset();
     if ((int)gCamcontrolLetterboxYOffset != camera->letterboxTargetOffset) {
         if ((int)gCamcontrolLetterboxYOffset < camera->letterboxTargetOffset) {
-            gCamcontrolLetterboxYOffset = gCamcontrolLetterboxYOffset + camera->letterboxStep * (int)timeDelta;
+            gCamcontrolLetterboxYOffset = gCamcontrolLetterboxYOffset + camera->letterboxStep * framesThisStep;
             if ((int)gCamcontrolLetterboxYOffset > camera->letterboxTargetOffset) {
                 gCamcontrolLetterboxYOffset = camera->letterboxTargetOffset;
             }
         } else {
-            gCamcontrolLetterboxYOffset = gCamcontrolLetterboxYOffset - camera->letterboxStep * (int)timeDelta;
+            gCamcontrolLetterboxYOffset = gCamcontrolLetterboxYOffset - camera->letterboxStep * framesThisStep;
             if ((int)gCamcontrolLetterboxYOffset < camera->letterboxTargetOffset) {
                 gCamcontrolLetterboxYOffset = camera->letterboxTargetOffset;
             }

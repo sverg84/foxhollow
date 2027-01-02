@@ -9320,7 +9320,7 @@ int playerStateIdle(GameObject* obj, PlayerState* state, f32 fv) {
             inner->idleHoldTimer = inner->idleHoldTimer + timeDelta;
             v = inner->idleHoldTimer;
             inner->idleHoldTimer = (v < 0.0f) ? 0.0f : ((v > 60.0f) ? 60.0f : v);
-            inner->idleWaitTimer = (f32)inner->idleWaitTimer - timeDelta;
+            inner->idleWaitTimer -= framesThisStep;
             {
                 int cd = inner->idleWaitTimer;
                 if (cd < 0) {
@@ -13860,7 +13860,7 @@ void playerUpdateSurfaceResponse(GameObject* obj, PlayerState* state, PlayerStat
             state->velSmoothRateBase = 0.05f;
             break;
         case 6:
-            state->hitIntervalTimer -= dt;
+            state->hitIntervalTimer -= framesThisStep;
             if (state->hitIntervalTimer <= 0) {
                 state->hitIntervalTimer = 0x3c;
                 ObjHits_RecordObjectHit(obj, NULL, 0x14, 2, 0);
@@ -13874,7 +13874,7 @@ void playerUpdateSurfaceResponse(GameObject* obj, PlayerState* state, PlayerStat
             }
             break;
         case SURFACE_LAVA:
-            state->hitIntervalTimer -= dt;
+            state->hitIntervalTimer -= framesThisStep;
             if (state->hitIntervalTimer <= 0) {
                 state->hitIntervalTimer = 0x3c;
                 ObjPath_GetPointWorldPosition(obj, 0xb, &pos[0], &pos[1], &pos[2], 0);
@@ -13886,7 +13886,7 @@ void playerUpdateSurfaceResponse(GameObject* obj, PlayerState* state, PlayerStat
             break;
         case 28:
             if (mainGetBit(0x21) == 0) {
-                state->periodicHitTimer += dt;
+                state->periodicHitTimer += framesThisStep;
                 if (0x78 < state->periodicHitTimer) {
                     state->periodicHitTimer -= 0x78;
                     ObjPath_GetPointWorldPosition(obj, 0xb, &pos[0], &pos[1], &pos[2], 0);

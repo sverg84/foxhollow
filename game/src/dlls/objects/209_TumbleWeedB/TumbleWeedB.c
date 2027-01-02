@@ -746,7 +746,7 @@ void tumbleweed_updateStateMachine(GameObject* obj) {
         } else if (phase == TUMBLEWEED_PHASE_ACTIVE) {
             u32 dampingStep = 0;
             f32 damping = 0.95f;
-            for (; (s32)(dampingStep & 0xffff) < (s32)timeDelta; dampingStep++) {
+            for (; (s32)(dampingStep & 0xffff) < framesThisStep; dampingStep++) {
                 obj->anim.rootMotionScale *= damping;
             }
             obj->anim.localPosX = state->targetPos[0];

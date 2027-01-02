@@ -74,7 +74,7 @@ void VFP_statueball_update(GameObject* obj)
         state->burstScale = 5;
     }
 
-    state->timer -= (s16)timeDelta;
+    state->timer -= framesThisStep;
 
     variant = ObjAnim_ReadPlacementS16(&obj->anim, &placement->variant);
     if (variant == 0)
@@ -112,7 +112,7 @@ void VFP_statueball_update(GameObject* obj)
             }
         }
 
-        obj->anim.rotX = (s16)(obj->anim.rotX + ((s32)timeDelta * 0x82));
+        obj->anim.rotX = (s16)(obj->anim.rotX + (framesThisStep * 0x82));
     }
 
     if ((state->active != 0) && (state->activateSfxPending != 0))

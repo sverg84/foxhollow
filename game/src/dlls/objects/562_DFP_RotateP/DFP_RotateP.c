@@ -81,7 +81,7 @@ void DFP_RotateP_updateEffectHandleRing(GameObject* obj)
 
     if (state->variantSfxTimer != 0 && state->flags.bit10 != 0)
     {
-        state->variantSfxTimer -= (s16)timeDelta;
+        state->variantSfxTimer -= framesThisStep;
         if (state->variantSfxTimer <= 0)
         {
             state->variantSfxTimer = 200;

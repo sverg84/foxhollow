@@ -262,7 +262,7 @@ void FXEmit_update(GameObject* obj) {
     state = obj->extra;
     placement = (FXEmitPlacement*)obj->anim.placementData;
     if (state->randomDelay != 0) {
-        state->randomDelay -= (s16)timeDelta;
+        state->randomDelay -= framesThisStep;
         if (state->randomDelay < 0) {
             state->randomDelay = 0;
         }

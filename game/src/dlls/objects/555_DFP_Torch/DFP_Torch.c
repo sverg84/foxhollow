@@ -120,7 +120,7 @@ void DFP_Torch_render(GameObject* obj, int p2, int p3, int p4, int p5, s8 visibl
             }
             if (state->flickerTimer > 0)
             {
-                state->flickerTimer -= (s16)timeDelta;
+                state->flickerTimer -= framesThisStep;
             }
             else
             {
@@ -171,7 +171,7 @@ void DFP_Torch_update(GameObject* obj)
         {
             if (state->litTimer != 0)
             {
-                state->litTimer -= (s16)timeDelta;
+                state->litTimer -= framesThisStep;
                 if (state->litTimer <= 0)
                 {
                     state->litTimer = 0;

@@ -155,7 +155,7 @@ void VFP_LevelControl_update(GameObject* obj)
     case 1:
         if (gVfpLevelControlTimer != 0)
         {
-            gVfpLevelControlTimer -= (s16)(int)timeDelta;
+            gVfpLevelControlTimer -= framesThisStep;
             if (gVfpLevelControlTimer <= 0)
             {
                 gVfpLevelControlTimer = 0;
@@ -174,7 +174,7 @@ void VFP_LevelControl_update(GameObject* obj)
     case 2:
         if (gVfpLevelControlTimer != 0)
         {
-            gVfpLevelControlTimer -= (s16)(int)timeDelta;
+            gVfpLevelControlTimer -= framesThisStep;
             if (gVfpLevelControlTimer <= 0)
             {
                 gVfpLevelControlTimer = 0;
@@ -185,7 +185,7 @@ void VFP_LevelControl_update(GameObject* obj)
     case 3:
         if (gVfpLevelControlTimer != 0)
         {
-            gVfpLevelControlTimer -= (s16)(int)timeDelta;
+            gVfpLevelControlTimer -= framesThisStep;
             if (gVfpLevelControlTimer <= 0)
             {
                 gVfpLevelControlTimer = 0;

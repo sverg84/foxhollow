@@ -78,7 +78,7 @@ void dfshObjCreator_update(GameObject* obj) {
     }
 
     if (state->spawnTimerRate != 0) {
-        state->spawnTimer = (s16)(state->spawnTimer - state->spawnTimerRate * (int)timeDelta);
+        state->spawnTimer = (s16)(state->spawnTimer - state->spawnTimerRate * framesThisStep);
     }
 
     if (Obj_IsLoadingLocked() != 0 && state->spawnTimer <= 0) {

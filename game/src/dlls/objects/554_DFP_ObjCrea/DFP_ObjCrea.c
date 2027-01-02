@@ -104,7 +104,7 @@ void DFP_ObjCreator_update(GameObject* obj)
         switch (ObjAnim_ReadPlacementS16(&obj->anim, &placement->behavior))
         {
         case DFP_OBJECT_CREATOR_PERIODIC:
-            state->spawnTimer -= (s16)timeDelta;
+            state->spawnTimer -= framesThisStep;
             if (state->spawnTimer <= 0 && mainGetBit(state->gameBit) != 0)
             {
                 state->spawnTimer = state->spawnPeriod;

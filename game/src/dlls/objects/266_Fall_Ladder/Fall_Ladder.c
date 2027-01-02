@@ -80,7 +80,7 @@ void Fall_Ladders_update(GameObject* obj) {
             (*gObjectTriggerInterface)->runSequence(FALL_LADDER_BASE_SEQUENCE, obj, FALL_LADDER_SEQUENCE_FLAGS);
         }
     } else if (state->fallDelay != 0) {
-        state->fallDelay -= (s16)timeDelta;
+        state->fallDelay -= framesThisStep;
         if (state->fallDelay <= 0) {
             state->motionState = FALL_LADDER_MOTION_FALLING;
             if (state->playFallSound != 0) {

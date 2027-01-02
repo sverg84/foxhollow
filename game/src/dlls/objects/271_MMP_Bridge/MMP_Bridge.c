@@ -46,8 +46,8 @@ void MMP_Bridge_update(GameObject* obj) {
         return;
     }
 
-    texture->offsetS += (int)timeDelta << MMP_BRIDGE_TEXTURE_SCROLL_SHIFT;
-    int nextOffset = texture->offsetS + ((int)timeDelta << MMP_BRIDGE_TEXTURE_SCROLL_SHIFT);
+    texture->offsetS += framesThisStep << MMP_BRIDGE_TEXTURE_SCROLL_SHIFT;
+    int nextOffset = texture->offsetS + (framesThisStep << MMP_BRIDGE_TEXTURE_SCROLL_SHIFT);
     if (nextOffset >= MMP_BRIDGE_TEXTURE_OFFSET_MAX) {
         texture->offsetS = MMP_BRIDGE_TEXTURE_OFFSET_MAX;
     }

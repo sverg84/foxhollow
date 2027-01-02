@@ -63,7 +63,7 @@ void VFP_ObjCreator_update(GameObject* obj) {
         if (mainGetBit(state->gameBit) == 0 && state->gameBit != -1) {
             break;
         }
-        state->spawnTimer -= (s16)timeDelta;
+        state->spawnTimer -= framesThisStep;
         if (state->spawnTimer <= 0) {
             VfpObjCreatorSetup* setupBuf;
             GameObject* spawned;
@@ -93,7 +93,7 @@ void VFP_ObjCreator_update(GameObject* obj) {
         }
         break;
     case VFP_OBJCREATOR_PROJECTILE_MODE:
-        state->spawnTimer -= (s16)timeDelta;
+        state->spawnTimer -= framesThisStep;
         if (state->spawnTimer <= 0) {
             VfpObjCreatorSetup* setupBuf;
             GameObject* spawned;

@@ -54,7 +54,7 @@ void EnterSaveNameScreen_render(void) {
         gameTextShowStr((char*)buf, i + 0x2a, 0, 0);
     }
 
-    gEnterSaveNameColorAnimTime = gEnterSaveNameColorAnimTime + timeDelta;
+    gEnterSaveNameColorAnimTime += framesThisStep;
 
     gameTextSetColor((int)(mathSinf(0.17259522f * gEnterSaveNameColorAnimTime) * 128.0f + 127.0f),
                      (int)(mathSinf(0.14382935f * gEnterSaveNameColorAnimTime) * 128.0f + 127.0f),

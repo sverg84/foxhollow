@@ -237,7 +237,7 @@ void windLift107_update(GameObject* obj) {
         }
     }
     if (state->cooldownTimer != 0) {
-        state->cooldownTimer -= (s16)(int)(timeDelta * clockScale);
+        state->cooldownTimer -= (s16)(int)(framesThisStep * clockScale);
         if (state->cooldownTimer <= 0) {
             state->cooldownTimer = 0;
             state->disableTimer = 0;

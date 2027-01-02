@@ -88,7 +88,7 @@ void VFP_Platform_updateLavaBlock(GameObject* obj)
         s16 timer = state->timer;
         if (timer != 0)
         {
-            state->timer -= (s16)timeDelta;
+            state->timer -= framesThisStep;
             if (state->timer <= 0)
             {
                 state->timer = 0;
@@ -224,7 +224,7 @@ void VFP_Platform_update(GameObject* obj)
                     s16 timer = state->timer;
                     if (timer != 0)
                     {
-                        state->timer -= (s16)timeDelta;
+                        state->timer -= framesThisStep;
                         if (state->timer <= 0)
                         {
                             state->timer = 0;
